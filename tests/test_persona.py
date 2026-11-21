@@ -1,10 +1,11 @@
-"""Testes das falas personalizadas e higienização de nomes."""
+"""Testes das falas personalizadas e higienização de identificadores."""
 
 from __future__ import annotations
 
 import unittest
 
 import tests  # noqa: F401
+from src.models import PersonalizedMessage
 from src.persona import (
     build_clear_history_reply,
     build_fallback_reply,
@@ -15,11 +16,12 @@ from src.persona import (
     build_repeat_empty_reply,
     build_stop_goodbye,
     build_timeout_reply,
+    sanitize_person_id,
     sanitize_user_name,
 )
 
 
-def _pick_first(options: tuple[str, ...] | list[str]) -> str:
+def _pick_first(options: tuple[PersonalizedMessage, ...] | list[PersonalizedMessage]) -> PersonalizedMessage:
     return options[0]
 
 
@@ -32,28 +34,39 @@ class PersonaTest(unittest.TestCase):
         self.assertIsNone(sanitize_user_name("   "))
         self.assertIsNone(sanitize_user_name("12345"))
 
-    def test_launch_greeting_with_and_without_name(self) -> None:
-        greeting, reprompt = build_launch_greeting("Thiago", chooser=_pick_first)  # type: ignore[arg-type]
-        self.assertEqual(greeting, "Opa, a Alexa me chamou, precisa de algo, Thiago?")
-        self.assertIn("Thiago", reprompt)
+    def test_sanitize_person_id_blocks_xml_injection_and_malformed_ids(self) -> None:
+        self.assertEqual(
+            sanitize_person_id(" amzn1.ask.person.ABC_123:xyz "),
+            "amzn1.ask.person.ABC_123:xyz",
+        )
+        self.assertIsNone(sanitize_person_id(None))
+        self.assertIsNone(sanitize_person_id("abc"))
+        self.assertIsNone(sanitize_person_id('amzn1"/><script>alert(1)</script>'))
+        self.assertIsNone(sanitize_person_id("id com espaco"))
 
-        generic, generic_reprompt = build_launch_greeting(None, chooser=_pick_first)  # type: ignore[arg-type]
-        self.assertEqual(generic, "Opa, a Alexa me chamou, precisa de algo?")
-        self.assertNotIn("{name}", generic)
-        self.assertTrue(generic_reprompt)
+    def test_launch_greeting_returns_pure_personalized_messages(self) -> None:
+        greeting, reprompt = build_launch_greeting(chooser=_pick_first)  # type: ignore[arg-type]
+        self.assertEqual(greeting.named_template, "Opa, a Alexa me chamou, precisa de algo, {name}?")
+        self.assertEqual(greeting.generic_text, "Opa, a Alexa me chamou, precisa de algo?")
+        self.assertIn("{name}", reprompt.named_template)
+        self.assertNotIn("{name}", reprompt.generic_text)
 
-    def test_handoff_stop_clear_and_other_replies(self) -> None:
-        self.assertIn("Thiago", build_handoff_to_alexa("Thiago", chooser=_pick_first))  # type: ignore[arg-type]
-        self.assertIn("Alexa", build_handoff_to_alexa(None, chooser=_pick_first))  # type: ignore[arg-type]
+    def test_handoff_stop_clear_and_static_replies(self) -> None:
+        handoff = build_handoff_to_alexa(chooser=_pick_first)  # type: ignore[arg-type]
+        self.assertIn("{name}", handoff.named_template)
+        self.assertIn("Alexa", handoff.generic_text)
 
-        self.assertIn("Thiago", build_stop_goodbye("Thiago", chooser=_pick_first))  # type: ignore[arg-type]
-        self.assertIn("Alexa", build_stop_goodbye(None, chooser=_pick_first))  # type: ignore[arg-type]
+        stop_msg = build_stop_goodbye(chooser=_pick_first)  # type: ignore[arg-type]
+        self.assertIn("{name}", stop_msg.named_template)
+        self.assertIn("Alexa", stop_msg.generic_text)
 
-        cleared, cleared_reprompt = build_clear_history_reply("Thiago", chooser=_pick_first)  # type: ignore[arg-type]
-        self.assertIn("Thiago", cleared)
-        self.assertTrue(cleared_reprompt)
+        cleared, cleared_reprompt = build_clear_history_reply(chooser=_pick_first)  # type: ignore[arg-type]
+        self.assertIn("{name}", cleared.named_template)
+        self.assertIn("{name}", cleared_reprompt.named_template)
 
-        self.assertIn("Thiago", build_repeat_empty_reply("Thiago"))
+        repeat_empty = build_repeat_empty_reply()
+        self.assertIn("{name}", repeat_empty.named_template)
+
         self.assertIn("chame a Alexa", build_help_reply())
         self.assertIn("Alexa", build_fallback_reply())
         self.assertIn("Alexa", build_timeout_reply())

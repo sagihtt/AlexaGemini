@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import random
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from src.config import AppConfig
@@ -17,9 +18,8 @@ from src.exceptions import (
 )
 from src.gemini_client import GeminiClient
 from src.intent_parser import build_user_prompt
-from src.models import SkillReply
+from src.models import PersonalizedMessage, SkillReply, SpeakerIdentity
 from src.persona import (
-    Chooser,
     build_auth_error_reply,
     build_blocked_error_reply,
     build_clear_history_reply,
@@ -40,11 +40,14 @@ from src.speech_formatter import (
     format_for_alexa_speech,
     format_for_card,
     format_plain_for_speech,
+    render_personalized_card,
+    render_personalized_ssml,
 )
 
 logger = logging.getLogger("alexa_gemini.service")
 
 DEFAULT_CARD_TITLE = "Assistente Gemini"
+Selector = Callable[[Sequence[Any]], Any]
 
 
 class AssistantService:
@@ -55,7 +58,7 @@ class AssistantService:
         config: AppConfig,
         gemini_client: GeminiClient,
         conversation: ConversationManager,
-        chooser: Chooser = random.choice,
+        chooser: Selector = random.choice,
     ) -> None:
         self._config = config
         self._gemini = gemini_client
@@ -79,19 +82,46 @@ class AssistantService:
             should_end_session=should_end_session,
         )
 
-    def handle_launch(self, user_name: str | None = None) -> SkillReply:
+    def _personalized_reply(
+        self,
+        message: PersonalizedMessage,
+        speaker: SpeakerIdentity | None,
+        *,
+        reprompt_message: PersonalizedMessage | None = None,
+        reprompt_plain: str | None = None,
+        should_end_session: bool = False,
+    ) -> SkillReply:
+        voice = self._config.voice_name
+        speech = render_personalized_ssml(message, speaker, voice_name=voice)
+        if reprompt_message is not None:
+            reprompt = render_personalized_ssml(reprompt_message, speaker, voice_name=voice)
+        elif reprompt_plain is not None:
+            reprompt = format_plain_for_speech(reprompt_plain, voice_name=voice)
+        else:
+            reprompt = None
+
+        return SkillReply(
+            speech=speech,
+            reprompt=reprompt,
+            card_title=DEFAULT_CARD_TITLE,
+            card_content=render_personalized_card(message, speaker),
+            should_end_session=should_end_session,
+        )
+
+    def handle_launch(self, speaker: SpeakerIdentity | None = None) -> SkillReply:
         """Saudação inicial personalizada ao entrar na conversa com o Gemini."""
-        greeting, reprompt = build_launch_greeting(user_name, chooser=self._chooser)
-        return self._voice_reply(greeting, reprompt=reprompt)
+        greeting, reprompt = build_launch_greeting(chooser=self._chooser)
+        return self._personalized_reply(greeting, speaker, reprompt_message=reprompt)
 
     def handle_query(
         self,
         intent_name: str,
         raw_slot_value: str | None,
         session_attributes: dict[str, Any],
-        user_name: str | None = None,
+        speaker: SpeakerIdentity | None = None,
     ) -> SkillReply:
         """Processa uma pergunta de voz, mantém contexto e formata voz + cartão."""
+        del speaker  # Reservado para futuras personalizações por perfil.
         prompt = build_user_prompt(intent_name, raw_slot_value)
         if not prompt:
             return self._voice_reply(
@@ -143,24 +173,25 @@ class AssistantService:
     def handle_clear_history(
         self,
         session_attributes: dict[str, Any],
-        user_name: str | None = None,
+        speaker: SpeakerIdentity | None = None,
     ) -> SkillReply:
-        """Apaga o histórico da sessão mantendo o canal aberto e preservando o nome."""
+        """Apaga o histórico da sessão mantendo o canal aberto e preservando a conta."""
         self._conversation.clear(session_attributes)
-        message, reprompt = build_clear_history_reply(user_name, chooser=self._chooser)
-        return self._voice_reply(message, reprompt=reprompt)
+        message, reprompt = build_clear_history_reply(chooser=self._chooser)
+        return self._personalized_reply(message, speaker, reprompt_message=reprompt)
 
     def handle_repeat(
         self,
         session_attributes: dict[str, Any],
-        user_name: str | None = None,
+        speaker: SpeakerIdentity | None = None,
     ) -> SkillReply:
         """Repete a última resposta salva na sessão atual."""
         last_reply = self._conversation.get_last_reply(session_attributes)
         if not last_reply:
-            return self._voice_reply(
-                build_repeat_empty_reply(user_name),
-                reprompt="Qual é a sua pergunta?",
+            return self._personalized_reply(
+                build_repeat_empty_reply(),
+                speaker,
+                reprompt_plain="Qual é a sua pergunta?",
             )
 
         speech, card_content = last_reply
@@ -186,16 +217,18 @@ class AssistantService:
             reprompt="Pode tentar perguntar de outro jeito?",
         )
 
-    def handle_handoff_to_alexa(self, user_name: str | None = None) -> SkillReply:
+    def handle_handoff_to_alexa(self, speaker: SpeakerIdentity | None = None) -> SkillReply:
         """Encerra a sessão devolvendo o controle para a Alexa."""
-        return self._voice_reply(
-            build_handoff_to_alexa(user_name, chooser=self._chooser),
+        return self._personalized_reply(
+            build_handoff_to_alexa(chooser=self._chooser),
+            speaker,
             should_end_session=True,
         )
 
-    def handle_stop(self, user_name: str | None = None) -> SkillReply:
+    def handle_stop(self, speaker: SpeakerIdentity | None = None) -> SkillReply:
         """Encerra a sessão atual em comandos de parada ou cancelamento."""
-        return self._voice_reply(
-            build_stop_goodbye(user_name, chooser=self._chooser),
+        return self._personalized_reply(
+            build_stop_goodbye(chooser=self._chooser),
+            speaker,
             should_end_session=True,
         )

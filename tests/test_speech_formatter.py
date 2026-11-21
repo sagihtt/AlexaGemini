@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import unittest
+import xml.etree.ElementTree as ET
 
 import tests  # noqa: F401
-from src.models import GroundingSource
+from src.models import GroundingSource, PersonalizedMessage, SpeakerIdentity
 from src.speech_formatter import (
     format_for_alexa_speech,
     format_for_card,
     format_plain_for_speech,
+    render_personalized_card,
+    render_personalized_ssml,
     strip_markdown,
     truncate_smart,
     wrap_ssml_voice,
@@ -62,6 +65,47 @@ class SpeechFormatterTest(unittest.TestCase):
         self.assertEqual(
             format_plain_for_speech("Oi <Thiago> & Alexa", voice_name="Ricardo"),
             '<voice name="Ricardo">Oi &lt;Thiago&gt; &amp; Alexa</voice>',
+        )
+
+    def test_render_personalized_ssml_nests_alexa_name_inside_voice_with_valid_xml(self) -> None:
+        msg = PersonalizedMessage(
+            "Opa, A & B chamou, precisa de algo, {name}?",
+            "Opa, A & B chamou, precisa de algo?",
+        )
+        person_speaker = SpeakerIdentity(person_id="amzn1.ask.person.ABC123")
+        ssml = render_personalized_ssml(msg, person_speaker, voice_name="Ricardo")
+
+        self.assertEqual(
+            ssml,
+            '<voice name="Ricardo">Opa, A &amp; B chamou, precisa de algo, '
+            '<alexa:name type="first" personId="amzn1.ask.person.ABC123"/>?</voice>',
+        )
+        root = ET.fromstring(f'<speak xmlns:alexa="https://developer.amazon.com/alexa">{ssml}</speak>')
+        voice_el = root.find("voice")
+        self.assertIsNotNone(voice_el)
+        assert voice_el is not None
+        self.assertEqual(voice_el.attrib["name"], "Ricardo")
+        name_el = voice_el.find("{https://developer.amazon.com/alexa}name")
+        self.assertIsNotNone(name_el)
+        assert name_el is not None
+        self.assertEqual(name_el.attrib["type"], "first")
+        self.assertEqual(name_el.attrib["personId"], "amzn1.ask.person.ABC123")
+
+        self.assertEqual(render_personalized_card(msg, person_speaker), msg.generic_text)
+
+        named_speaker = SpeakerIdentity(display_name="Thiago")
+        self.assertEqual(
+            render_personalized_ssml(msg, named_speaker, voice_name="Ricardo"),
+            '<voice name="Ricardo">Opa, A &amp; B chamou, precisa de algo, Thiago?</voice>',
+        )
+        self.assertEqual(
+            render_personalized_card(msg, named_speaker),
+            "Opa, A & B chamou, precisa de algo, Thiago?",
+        )
+
+        self.assertEqual(
+            render_personalized_ssml(msg, None, voice_name="Ricardo"),
+            '<voice name="Ricardo">Opa, A &amp; B chamou, precisa de algo?</voice>',
         )
 
     def test_format_for_card_deduplicates_sources_and_limits_to_three(self) -> None:

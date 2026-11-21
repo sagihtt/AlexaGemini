@@ -58,6 +58,32 @@ class GeminiResponse:
 
 
 @dataclass(frozen=True)
+class SpeakerIdentity:
+    """Identidade do falante atual (Voice ID Alexa ou primeiro nome conhecido)."""
+
+    display_name: str | None = None
+    person_id: str | None = None
+
+    @property
+    def is_recognized_voice(self) -> bool:
+        """Indica se a Alexa identificou o falante via Voice ID."""
+        return bool(self.person_id)
+
+    @property
+    def has_speech_addressing(self) -> bool:
+        """Indica se existe nome ou personId para personalizar a fala."""
+        return bool(self.display_name or self.person_id)
+
+
+@dataclass(frozen=True)
+class PersonalizedMessage:
+    """Par de mensagens puras com e sem marcador `{name}` para renderização."""
+
+    named_template: str
+    generic_text: str
+
+
+@dataclass(frozen=True)
 class SkillReply:
     """Resposta pronta para renderização pela camada ASK SDK."""
 

@@ -24,7 +24,7 @@ Você tem duas formas de colocar este código na sua conta Amazon. As duas funci
    - **Type of experience:** `Other` > `Custom`
    - **Hosting:** `Alexa-hosted (Python)`
    - **Template:** `Start from Scratch`
-3. Na aba **Build** > **Permissions**, ative **Customer Given Name** (`alexa::profile:given_name:read`) para que o Gemini cumprimente você pelo primeiro nome (ou use `ALEXA_USER_NAME` como reserva).
+3. Na aba **Build** > **Permissions**, ative **Skills Personalization** (`alexa::person_id:read`) e **Customer Given Name** (`alexa::profile:given_name:read`) para que o Gemini reconheça quem está falando via Voice ID e pronuncie o primeiro nome via `<alexa:name>` (ou use `ALEXA_USER_NAME` como reserva).
 4. Na aba **Build** > **Interaction Model** > **JSON Editor**:
    - Cole o conteúdo completo de [`skill-package/interactionModels/custom/pt-BR.json`](../skill-package/interactionModels/custom/pt-BR.json).
    - Clique em **Save** e depois em **Build Skill**.
@@ -35,7 +35,7 @@ Você tem duas formas de colocar este código na sua conta Amazon. As duas funci
    - Crie `lambda/local_secrets.py` copiando de `lambda/local_secrets.example.py` e coloque sua chave real em `GEMINI_API_KEY`.
 6. Clique em **Save** e depois em **Deploy**.
 7. Vá até a aba **Test** e mude o seletor do topo de `Off` para **Development**.
-8. No app **Amazon Alexa** do celular (**Mais > Skills e Jogos > Suas Skills > Dev > Assistente Gemini > Configurações > Gerenciar permissões**), autorize **Nome do cliente**.
+8. No app **Amazon Alexa** do celular (**Mais > Skills e Jogos > Suas Skills > Dev > Assistente Gemini > Configurações > Gerenciar permissões**), autorize **Personalização de skills** e **Nome do cliente**.
 
 ---
 

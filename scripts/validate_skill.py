@@ -67,6 +67,13 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
         if not isinstance(examples, list) or not examples:
             errors.append("skill.json: pt-BR.examplePhrases precisa ter ao menos um exemplo.")
 
+    raw_permissions = skill_data.get("manifest", {}).get("permissions", [])
+    permission_names = {
+        p.get("name") for p in raw_permissions if isinstance(p, dict) and isinstance(p.get("name"), str)
+    }
+    if "alexa::person_id:read" not in permission_names:
+        errors.append("skill.json: permissão 'alexa::person_id:read' ausente em manifest.permissions.")
+
     lang_model = model_data.get("interactionModel", {}).get("languageModel", {})
     invocation = lang_model.get("invocationName", "")
     if not isinstance(invocation, str) or not _INVOCATION_RE.match(invocation):

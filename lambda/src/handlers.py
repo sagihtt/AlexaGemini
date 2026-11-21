@@ -15,9 +15,9 @@ from ask_sdk_model.ui import SimpleCard
 from src.assistant_service import AssistantService
 from src.config import AppConfig
 from src.intent_parser import is_query_intent
-from src.models import SkillReply
+from src.models import SkillReply, SpeakerIdentity
 from src.persona import build_unexpected_error_reply
-from src.profile_resolver import resolve_user_name
+from src.profile_resolver import resolve_speaker
 from src.progressive_response import send_progressive_response
 from src.speech_formatter import format_plain_for_speech
 
@@ -36,9 +36,9 @@ def _render_reply(handler_input: HandlerInput, reply: SkillReply) -> Response:
     return builder.response
 
 
-def _resolve_speaker(handler_input: HandlerInput, config: AppConfig) -> str | None:
+def _get_speaker(handler_input: HandlerInput, config: AppConfig) -> SpeakerIdentity:
     session_attrs = handler_input.attributes_manager.session_attributes
-    return resolve_user_name(handler_input, config, session_attrs)
+    return resolve_speaker(handler_input, config, session_attrs)
 
 
 class LaunchRequestHandler(AbstractRequestHandler):
@@ -52,8 +52,8 @@ class LaunchRequestHandler(AbstractRequestHandler):
         return is_request_type("LaunchRequest")(handler_input)
 
     def handle(self, handler_input: HandlerInput) -> Response:
-        user_name = _resolve_speaker(handler_input, self._config)
-        return _render_reply(handler_input, self._service.handle_launch(user_name=user_name))
+        speaker = _get_speaker(handler_input, self._config)
+        return _render_reply(handler_input, self._service.handle_launch(speaker=speaker))
 
 
 class AskGeminiIntentHandler(AbstractRequestHandler):
@@ -79,13 +79,13 @@ class AskGeminiIntentHandler(AbstractRequestHandler):
         slot = slots.get("pergunta")
         raw_value = slot.value if slot and slot.value else None
         session_attrs = handler_input.attributes_manager.session_attributes
-        user_name = resolve_user_name(handler_input, self._config, session_attrs)
+        speaker = resolve_speaker(handler_input, self._config, session_attrs)
 
         reply = self._service.handle_query(
             intent.name,
             raw_value,
             session_attrs,
-            user_name=user_name,
+            speaker=speaker,
         )
         return _render_reply(handler_input, reply)
 
@@ -102,10 +102,10 @@ class ClearHistoryIntentHandler(AbstractRequestHandler):
 
     def handle(self, handler_input: HandlerInput) -> Response:
         session_attrs = handler_input.attributes_manager.session_attributes
-        user_name = resolve_user_name(handler_input, self._config, session_attrs)
+        speaker = resolve_speaker(handler_input, self._config, session_attrs)
         return _render_reply(
             handler_input,
-            self._service.handle_clear_history(session_attrs, user_name=user_name),
+            self._service.handle_clear_history(session_attrs, speaker=speaker),
         )
 
 
@@ -121,10 +121,10 @@ class RepeatIntentHandler(AbstractRequestHandler):
 
     def handle(self, handler_input: HandlerInput) -> Response:
         session_attrs = handler_input.attributes_manager.session_attributes
-        user_name = resolve_user_name(handler_input, self._config, session_attrs)
+        speaker = resolve_speaker(handler_input, self._config, session_attrs)
         return _render_reply(
             handler_input,
-            self._service.handle_repeat(session_attrs, user_name=user_name),
+            self._service.handle_repeat(session_attrs, speaker=speaker),
         )
 
 
@@ -139,10 +139,10 @@ class DevolverAlexaIntentHandler(AbstractRequestHandler):
         return is_intent_name("DevolverAlexaIntent")(handler_input)
 
     def handle(self, handler_input: HandlerInput) -> Response:
-        user_name = _resolve_speaker(handler_input, self._config)
+        speaker = _get_speaker(handler_input, self._config)
         return _render_reply(
             handler_input,
-            self._service.handle_handoff_to_alexa(user_name=user_name),
+            self._service.handle_handoff_to_alexa(speaker=speaker),
         )
 
 
@@ -174,8 +174,8 @@ class CancelOrStopIntentHandler(AbstractRequestHandler):
         )
 
     def handle(self, handler_input: HandlerInput) -> Response:
-        user_name = _resolve_speaker(handler_input, self._config)
-        return _render_reply(handler_input, self._service.handle_stop(user_name=user_name))
+        speaker = _get_speaker(handler_input, self._config)
+        return _render_reply(handler_input, self._service.handle_stop(speaker=speaker))
 
 
 class FallbackIntentHandler(AbstractRequestHandler):

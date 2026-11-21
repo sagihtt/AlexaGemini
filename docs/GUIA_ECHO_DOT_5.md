@@ -188,9 +188,10 @@ Esta rotina permite chamar o Gemini de forma natural dizendo *"Alexa, chama o Ge
 6. Em **De**, selecione a sua **Echo Dot 5ª geração** e toque em **Salvar**.
 
 #### Como liberar o seu nome (e o Voice ID da família)
-1. Após publicar a skill em modo **Development**, abra o aplicativo **Amazon Alexa** no celular e vá em **Mais** > **Skills e Jogos** > **Suas Skills** > **Dev** > **Assistente Gemini** > **Configurações** > **Gerenciar permissões** e ative **Nome do cliente (Customer Given Name)**.
-2. Se outras pessoas usarem a mesma Echo Dot, ative o **Voice ID** no app Alexa (**Mais** > **Configurações** > **Seu perfil e família** > **ID de voz**) para que a skill identifique quem está falando e cumprimente cada pessoa pelo próprio nome.
-3. Como reserva (ou caso não queira liberar permissão de perfil), preencha `ALEXA_USER_NAME=SeuNome` nas variáveis de ambiente da Lambda ou no `.env`.
+1. No Alexa Developer Console (**Build > Permissions**), confirme que **Skills Personalization** (`alexa::person_id:read`) e **Customer Given Name** (`alexa::profile:given_name:read`) estão ativos.
+2. Após colocar a skill em modo **Development**, abra o aplicativo **Amazon Alexa** no celular, vá em **Mais** > **Skills e Jogos** > **Suas Skills** > **Dev** > **Assistente Gemini** > **Configurações** > **Gerenciar permissões** e autorize **Personalização de skills** e **Nome do cliente**.
+3. Para a Alexa distinguir cada pessoa da casa pela voz, crie o perfil de cada um em **Mais** > **Configurações** > **Seu perfil e família** > **ID de voz** e deixe ligada a opção **Personalizar Skills**. Quando alguém falar, a skill recebe o `personId` dessa pessoa e usa a tag SSML `<alexa:name type="first" personId="..."/>` dentro da voz do Ricardo.
+4. Como reserva (ou para visitas sem perfil de voz), ela cai para o nome da conta ou para o valor configurado em `ALEXA_USER_NAME` (se vazio, omite o nome).
 
 #### Como devolver a vez para a Alexa depois da conversa
 * Diga *"parar"*, *"chama ela"*, *"devolve pra ela"* ou *"tchau gemini"*. O Gemini responde com uma despedida bem-humorada (por exemplo, *"Fechado, Thiago, vou devolver pra Alexa. Até mais."*) e encerra a sessão.

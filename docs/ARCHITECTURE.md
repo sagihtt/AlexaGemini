@@ -14,11 +14,13 @@ flowchart TB
     subgraph AdapterIn["Adaptadores de Entrada (ASK SDK)"]
         Entry["lambda_function.py"]
         Handlers["handlers.py"]
+        Profile["profile_resolver.py"]
         Prog["progressive_response.py"]
     end
 
     subgraph Core["Nucleo de Aplicacao (Python Puro)"]
         Service["AssistantService"]
+        Persona["persona.py"]
         Parser["intent_parser.py"]
         Conv["ConversationManager"]
         Speech["speech_formatter.py"]
@@ -33,8 +35,10 @@ flowchart TB
     Echo <--> AVS
     AVS <--> Entry
     Entry --> Handlers
+    Handlers --> Profile
     Handlers --> Prog
     Handlers --> Service
+    Service --> Persona
     Service --> Parser
     Service --> Conv
     Service --> Speech

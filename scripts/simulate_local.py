@@ -18,9 +18,9 @@ from src.assistant_service import AssistantService  # noqa: E402
 from src.config import AppConfig  # noqa: E402
 from src.conversation import ConversationManager  # noqa: E402
 from src.gemini_client import GeminiClient, HttpResponse  # noqa: E402
-from src.models import SkillReply  # noqa: E402
+from src.models import SkillReply, SpeakerIdentity  # noqa: E402
 from src.observability import configure_logging  # noqa: E402
-from src.persona import sanitize_user_name  # noqa: E402
+from src.persona import sanitize_person_id, sanitize_user_name  # noqa: E402
 
 _PHRASE_PREFIX_MAP: tuple[tuple[str, str], ...] = (
     ("o que ", "OQueIntent"),
@@ -155,7 +155,11 @@ def _print_reply(reply: SkillReply) -> None:
     print("-" * 60)
 
 
-def run_simulator(use_mock: bool, cli_name: str | None = None) -> int:
+def run_simulator(
+    use_mock: bool,
+    cli_name: str | None = None,
+    cli_person_id: str | None = None,
+) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
@@ -177,22 +181,26 @@ def run_simulator(use_mock: bool, cli_name: str | None = None) -> int:
     )
     service = AssistantService(config=config, gemini_client=client, conversation=conversation)
 
-    user_name = sanitize_user_name(config.user_name)
+    person_id = sanitize_person_id(cli_person_id)
+    display_name = sanitize_user_name(config.user_name)
+    speaker = SpeakerIdentity(display_name=display_name, person_id=person_id)
+
     mode_label = "OFFLINE (MOCK)" if use_mock else f"AO VIVO ({config.model})"
     voice_label = config.voice_name or "padrão Alexa"
-    print(f"Simulador Assistente Gemini [{mode_label} | voz={voice_label} | nome={user_name or '-'}]")
+    identity_label = person_id or display_name or "-"
+    print(f"Simulador Assistente Gemini [{mode_label} | voz={voice_label} | id={identity_label}]")
     print("Comandos extras: limpar | repetir | ajuda | chame a alexa | sair")
     print("=" * 60)
 
     session_attributes: dict[str, Any] = {}
-    _print_reply(service.handle_launch(user_name=user_name))
+    _print_reply(service.handle_launch(speaker=speaker))
 
     while True:
         try:
             raw_input = input("Você: ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
-            _print_reply(service.handle_stop(user_name=user_name))
+            _print_reply(service.handle_stop(speaker=speaker))
             break
 
         if not raw_input:
@@ -200,23 +208,23 @@ def run_simulator(use_mock: bool, cli_name: str | None = None) -> int:
 
         normalized = raw_input.lower()
         if normalized in _HANDOFF_COMMANDS:
-            _print_reply(service.handle_handoff_to_alexa(user_name=user_name))
+            _print_reply(service.handle_handoff_to_alexa(speaker=speaker))
             break
         if normalized in _STOP_COMMANDS:
-            _print_reply(service.handle_stop(user_name=user_name))
+            _print_reply(service.handle_stop(speaker=speaker))
             break
         if normalized in _CLEAR_COMMANDS:
-            _print_reply(service.handle_clear_history(session_attributes, user_name=user_name))
+            _print_reply(service.handle_clear_history(session_attributes, speaker=speaker))
             continue
         if normalized in _REPEAT_COMMANDS:
-            _print_reply(service.handle_repeat(session_attributes, user_name=user_name))
+            _print_reply(service.handle_repeat(session_attributes, speaker=speaker))
             continue
         if normalized in _HELP_COMMANDS:
             _print_reply(service.handle_help())
             continue
 
         intent_name, slot_value = _route_utterance(raw_input)
-        reply = service.handle_query(intent_name, slot_value, session_attributes, user_name=user_name)
+        reply = service.handle_query(intent_name, slot_value, session_attributes, speaker=speaker)
         _print_reply(reply)
 
     return 0
@@ -234,8 +242,13 @@ def main() -> int:
         default=None,
         help="Define o primeiro nome do usuário para simular saudação personalizada.",
     )
+    parser.add_argument(
+        "--person-id",
+        default=None,
+        help="Simula um personId do Alexa Voice ID para testar <alexa:name>.",
+    )
     args = parser.parse_args()
-    return run_simulator(use_mock=args.mock, cli_name=args.name)
+    return run_simulator(use_mock=args.mock, cli_name=args.name, cli_person_id=args.person_id)
 
 
 if __name__ == "__main__":

@@ -6,50 +6,83 @@ import random
 import re
 from collections.abc import Callable, Sequence
 
-Chooser = Callable[[Sequence[str]], str]
+from src.models import PersonalizedMessage
+
+Chooser = Callable[[Sequence[PersonalizedMessage]], PersonalizedMessage]
+StrChooser = Callable[[Sequence[str]], str]
 
 _NAME_CLEAN_RE = re.compile(r"[^A-Za-zÀ-ÿ'-]")
+_PERSON_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{4,128}$")
 
-_LAUNCH_WITH_NAME = (
-    "Opa, a Alexa me chamou, precisa de algo, {name}?",
-    "Cheguei, {name}. A Alexa passou a bola, manda aí.",
-    "E aí, {name}, a Alexa me chamou. Qual é a boa?",
-    "Na escuta, {name}. A Alexa pediu reforço, pode perguntar.",
-)
-_LAUNCH_GENERIC = (
-    "Opa, a Alexa me chamou, precisa de algo?",
-    "Cheguei. A Alexa passou a bola, manda aí.",
-    "E aí, a Alexa me chamou. Qual é a boa?",
-    "Na escuta. A Alexa pediu reforço, pode perguntar.",
-)
-
-_HANDOFF_WITH_NAME = (
-    "Fechado, {name}, vou devolver pra Alexa. Até mais.",
-    "Beleza, {name}, passando a bola de volta pra Alexa.",
-    "Tô saindo de cena, {name}. A Alexa assume daqui.",
-)
-_HANDOFF_GENERIC = (
-    "Fechado, vou devolver pra Alexa. Até mais.",
-    "Beleza, passando a bola de volta pra Alexa.",
-    "Tô saindo de cena. A Alexa assume daqui.",
+_LAUNCH_MESSAGES = (
+    PersonalizedMessage(
+        "Opa, a Alexa me chamou, precisa de algo, {name}?",
+        "Opa, a Alexa me chamou, precisa de algo?",
+    ),
+    PersonalizedMessage(
+        "Cheguei, {name}. A Alexa passou a bola, manda aí.",
+        "Cheguei. A Alexa passou a bola, manda aí.",
+    ),
+    PersonalizedMessage(
+        "E aí, {name}, a Alexa me chamou. Qual é a boa?",
+        "E aí, a Alexa me chamou. Qual é a boa?",
+    ),
+    PersonalizedMessage(
+        "Na escuta, {name}. A Alexa pediu reforço, pode perguntar.",
+        "Na escuta. A Alexa pediu reforço, pode perguntar.",
+    ),
 )
 
-_STOP_WITH_NAME = (
-    "Beleza, {name}, devolvendo pra Alexa. Até a próxima.",
-    "Valeu, {name}, qualquer coisa manda a Alexa me chamar.",
-)
-_STOP_GENERIC = (
-    "Beleza, devolvendo pra Alexa. Até a próxima.",
-    "Valeu, qualquer coisa manda a Alexa me chamar.",
+_LAUNCH_REPROMPT = PersonalizedMessage(
+    "Tô ouvindo, {name}. Pode mandar sua pergunta.",
+    "Tô ouvindo. Pode mandar sua pergunta.",
 )
 
-_CLEAR_WITH_NAME = (
-    "Pronto, {name}, memória zerada. Pode mandar assunto novo.",
-    "Feito, {name}, esqueci a conversa anterior. O que você quer saber agora?",
+_HANDOFF_MESSAGES = (
+    PersonalizedMessage(
+        "Fechado, {name}, vou devolver pra Alexa. Até mais.",
+        "Fechado, vou devolver pra Alexa. Até mais.",
+    ),
+    PersonalizedMessage(
+        "Beleza, {name}, passando a bola de volta pra Alexa.",
+        "Beleza, passando a bola de volta pra Alexa.",
+    ),
+    PersonalizedMessage(
+        "Tô saindo de cena, {name}. A Alexa assume daqui.",
+        "Tô saindo de cena. A Alexa assume daqui.",
+    ),
 )
-_CLEAR_GENERIC = (
-    "Pronto, memória zerada. Pode mandar assunto novo.",
-    "Feito, esqueci a conversa anterior. O que você quer saber agora?",
+
+_STOP_MESSAGES = (
+    PersonalizedMessage(
+        "Beleza, {name}, devolvendo pra Alexa. Até a próxima.",
+        "Beleza, devolvendo pra Alexa. Até a próxima.",
+    ),
+    PersonalizedMessage(
+        "Valeu, {name}, qualquer coisa manda a Alexa me chamar.",
+        "Valeu, qualquer coisa manda a Alexa me chamar.",
+    ),
+)
+
+_CLEAR_MESSAGES = (
+    PersonalizedMessage(
+        "Pronto, {name}, memória zerada. Pode mandar assunto novo.",
+        "Pronto, memória zerada. Pode mandar assunto novo.",
+    ),
+    PersonalizedMessage(
+        "Feito, {name}, esqueci a conversa anterior. O que você quer saber agora?",
+        "Feito, esqueci a conversa anterior. O que você quer saber agora?",
+    ),
+)
+
+_CLEAR_REPROMPT = PersonalizedMessage(
+    "Pode mandar sua nova pergunta, {name}.",
+    "Pode mandar sua nova pergunta.",
+)
+
+_REPEAT_EMPTY_MESSAGE = PersonalizedMessage(
+    "Ainda nem comecei a falar, {name}. Manda a primeira pergunta.",
+    "Ainda nem comecei a falar. Manda a primeira pergunta.",
 )
 
 _REPROMPTS = (
@@ -60,7 +93,7 @@ _REPROMPTS = (
 
 
 def sanitize_user_name(name: str | None) -> str | None:
-    """Extrai e limpa o primeiro nome do usuário para uso seguro em voz."""
+    """Extrai e limpa o primeiro nome do usuário para uso seguro em voz e cartões."""
     if not isinstance(name, str):
         return None
     parts = name.strip().split()
@@ -74,57 +107,43 @@ def sanitize_user_name(name: str | None) -> str | None:
     return cleaned
 
 
+def sanitize_person_id(person_id: str | None) -> str | None:
+    """Valida o identificador personId da Alexa evitando caracteres inseguros."""
+    if not isinstance(person_id, str):
+        return None
+    cleaned = person_id.strip()
+    if not _PERSON_ID_RE.match(cleaned):
+        return None
+    return cleaned
+
+
 def build_launch_greeting(
-    user_name: str | None = None,
     chooser: Chooser = random.choice,
-) -> tuple[str, str]:
-    """Retorna (saudação inicial, reprompt) personalizada ao entrar na skill."""
-    name = sanitize_user_name(user_name)
-    if name:
-        greeting = chooser(_LAUNCH_WITH_NAME).format(name=name)
-        reprompt = f"Tô ouvindo, {name}. Pode mandar sua pergunta."
-        return greeting, reprompt
-    return chooser(_LAUNCH_GENERIC), "Tô ouvindo. Pode mandar sua pergunta."
+) -> tuple[PersonalizedMessage, PersonalizedMessage]:
+    """Retorna (saudação inicial, reprompt) ao entrar na conversa com o Gemini."""
+    return chooser(_LAUNCH_MESSAGES), _LAUNCH_REPROMPT
 
 
-def build_handoff_to_alexa(
-    user_name: str | None = None,
-    chooser: Chooser = random.choice,
-) -> str:
+def build_handoff_to_alexa(chooser: Chooser = random.choice) -> PersonalizedMessage:
     """Despedida quando o usuário pede para devolver a vez para a Alexa."""
-    name = sanitize_user_name(user_name)
-    if name:
-        return chooser(_HANDOFF_WITH_NAME).format(name=name)
-    return chooser(_HANDOFF_GENERIC)
+    return chooser(_HANDOFF_MESSAGES)
 
 
-def build_stop_goodbye(
-    user_name: str | None = None,
-    chooser: Chooser = random.choice,
-) -> str:
+def build_stop_goodbye(chooser: Chooser = random.choice) -> PersonalizedMessage:
     """Despedida curta para comandos padrão de parada ou cancelamento."""
-    name = sanitize_user_name(user_name)
-    if name:
-        return chooser(_STOP_WITH_NAME).format(name=name)
-    return chooser(_STOP_GENERIC)
+    return chooser(_STOP_MESSAGES)
 
 
 def build_clear_history_reply(
-    user_name: str | None = None,
     chooser: Chooser = random.choice,
-) -> tuple[str, str]:
+) -> tuple[PersonalizedMessage, PersonalizedMessage]:
     """Resposta ao limpar o contexto mantendo o microfone aberto."""
-    name = sanitize_user_name(user_name)
-    text = chooser(_CLEAR_WITH_NAME).format(name=name) if name else chooser(_CLEAR_GENERIC)
-    return text, "Pode mandar sua nova pergunta."
+    return chooser(_CLEAR_MESSAGES), _CLEAR_REPROMPT
 
 
-def build_repeat_empty_reply(user_name: str | None = None) -> str:
+def build_repeat_empty_reply() -> PersonalizedMessage:
     """Resposta caso peçam repetição antes da primeira pergunta."""
-    name = sanitize_user_name(user_name)
-    if name:
-        return f"Ainda nem comecei a falar, {name}. Manda a primeira pergunta."
-    return "Ainda nem comecei a falar. Manda a primeira pergunta."
+    return _REPEAT_EMPTY_MESSAGE
 
 
 def build_help_reply() -> str:
@@ -175,6 +194,6 @@ def build_unexpected_error_reply() -> str:
     return "Tive um imprevisto pra responder agora. Tenta novamente."
 
 
-def build_reprompt(chooser: Chooser = random.choice) -> str:
+def build_reprompt(chooser: StrChooser = random.choice) -> str:
     """Gera pergunta curta para manter a conversa aberta."""
     return chooser(_REPROMPTS)

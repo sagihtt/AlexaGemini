@@ -1,4 +1,4 @@
-"""Testes de resolução do primeiro nome via Voice ID, perfil Alexa e fallback."""
+"""Testes de resolução da identidade via Alexa Voice ID, perfil e fallback."""
 
 from __future__ import annotations
 
@@ -8,26 +8,13 @@ from typing import Any
 
 import tests  # noqa: F401
 from src.config import AppConfig
-from src.profile_resolver import USER_NAME_SESSION_KEY, resolve_user_name
+from src.profile_resolver import ACCOUNT_NAME_SESSION_KEY, resolve_speaker
 
 
 class FakeUpsClient:
-    def __init__(
-        self,
-        *,
-        person_name: str | Exception | None = None,
-        profile_name: str | Exception | None = None,
-    ) -> None:
-        self.person_name = person_name
+    def __init__(self, *, profile_name: str | Exception | None = None) -> None:
         self.profile_name = profile_name
-        self.person_calls = 0
         self.profile_calls = 0
-
-    def get_person_profile_given_name(self) -> str | None:
-        self.person_calls += 1
-        if isinstance(self.person_name, Exception):
-            raise self.person_name
-        return self.person_name
 
     def get_profile_given_name(self) -> str | None:
         self.profile_calls += 1
@@ -36,8 +23,8 @@ class FakeUpsClient:
         return self.profile_name
 
 
-def _make_handler_input(ups_client: FakeUpsClient | None, *, has_person: bool) -> Any:
-    person = object() if has_person else None
+def _make_handler_input(ups_client: FakeUpsClient | None, *, person_id: str | None) -> Any:
+    person = SimpleNamespace(person_id=person_id) if person_id is not None else None
     envelope = SimpleNamespace(context=SimpleNamespace(system=SimpleNamespace(person=person)))
     factory = (
         SimpleNamespace(get_ups_service=lambda: ups_client) if ups_client is not None else None
@@ -56,55 +43,62 @@ def _make_config(**overrides: Any) -> AppConfig:
 
 
 class ProfileResolverTest(unittest.TestCase):
-    def test_prefers_person_voice_id_name_and_caches_in_session(self) -> None:
-        ups = FakeUpsClient(person_name="Mariana", profile_name="Thiago")
-        handler_input = _make_handler_input(ups, has_person=True)
+    def test_uses_live_person_id_without_calling_ups_and_handles_speaker_switch(self) -> None:
+        ups = FakeUpsClient(profile_name="ContaFixa")
         session: dict[str, Any] = {}
         cfg = _make_config(user_name="Fallback")
 
-        first = resolve_user_name(handler_input, cfg, session)
-        second = resolve_user_name(handler_input, cfg, session)
+        first = resolve_speaker(
+            _make_handler_input(ups, person_id="amzn1.ask.person.ALICE"),
+            cfg,
+            session,
+        )
+        second = resolve_speaker(
+            _make_handler_input(ups, person_id="amzn1.ask.person.BOB"),
+            cfg,
+            session,
+        )
 
-        self.assertEqual(first, "Mariana")
-        self.assertEqual(second, "Mariana")
-        self.assertEqual(session[USER_NAME_SESSION_KEY], "Mariana")
-        self.assertEqual(ups.person_calls, 1)
+        self.assertEqual(first.person_id, "amzn1.ask.person.ALICE")
+        self.assertIsNone(first.display_name)
+        self.assertEqual(second.person_id, "amzn1.ask.person.BOB")
         self.assertEqual(ups.profile_calls, 0)
+        self.assertNotIn(ACCOUNT_NAME_SESSION_KEY, session)
 
-    def test_falls_back_to_account_given_name_when_no_voice_id_person(self) -> None:
-        ups = FakeUpsClient(person_name="Mariana", profile_name="Thiago")
-        handler_input = _make_handler_input(ups, has_person=False)
+    def test_falls_back_to_account_given_name_and_caches_once_when_no_voice_id(self) -> None:
+        ups = FakeUpsClient(profile_name="Thiago")
+        handler_input = _make_handler_input(ups, person_id=None)
         session: dict[str, Any] = {}
 
-        resolved = resolve_user_name(handler_input, _make_config(), session)
+        first = resolve_speaker(handler_input, _make_config(), session)
+        second = resolve_speaker(handler_input, _make_config(), session)
 
-        self.assertEqual(resolved, "Thiago")
-        self.assertEqual(ups.person_calls, 0)
+        self.assertEqual(first.display_name, "Thiago")
+        self.assertIsNone(first.person_id)
+        self.assertEqual(second.display_name, "Thiago")
         self.assertEqual(ups.profile_calls, 1)
+        self.assertEqual(session[ACCOUNT_NAME_SESSION_KEY], "Thiago")
 
     def test_falls_back_to_config_user_name_when_ups_raises_permission_error(self) -> None:
-        ups = FakeUpsClient(
-            person_name=RuntimeError("403 Forbidden"),
-            profile_name=RuntimeError("403 Forbidden"),
-        )
-        handler_input = _make_handler_input(ups, has_person=True)
+        ups = FakeUpsClient(profile_name=RuntimeError("403 Forbidden"))
+        handler_input = _make_handler_input(ups, person_id=None)
         session: dict[str, Any] = {}
 
-        resolved = resolve_user_name(handler_input, _make_config(user_name="Thiago"), session)
+        speaker = resolve_speaker(handler_input, _make_config(user_name="Thiago"), session)
 
-        self.assertEqual(resolved, "Thiago")
-        self.assertEqual(session[USER_NAME_SESSION_KEY], "Thiago")
+        self.assertEqual(speaker.display_name, "Thiago")
+        self.assertEqual(session[ACCOUNT_NAME_SESSION_KEY], "Thiago")
 
-    def test_skips_ups_when_use_alexa_profile_name_is_disabled(self) -> None:
-        ups = FakeUpsClient(person_name="Mariana", profile_name="Outro")
-        handler_input = _make_handler_input(ups, has_person=True)
+    def test_ignores_malformed_person_id_and_skips_ups_when_disabled(self) -> None:
+        ups = FakeUpsClient(profile_name="Outro")
+        handler_input = _make_handler_input(ups, person_id='bad"/><tag>')
         session: dict[str, Any] = {}
         cfg = _make_config(use_alexa_profile_name=False, user_name="Thiago")
 
-        resolved = resolve_user_name(handler_input, cfg, session)
+        speaker = resolve_speaker(handler_input, cfg, session)
 
-        self.assertEqual(resolved, "Thiago")
-        self.assertEqual(ups.person_calls, 0)
+        self.assertIsNone(speaker.person_id)
+        self.assertEqual(speaker.display_name, "Thiago")
         self.assertEqual(ups.profile_calls, 0)
 
 

@@ -1,4 +1,4 @@
-"""Sanitização, truncamento inteligente, escape XML e voz SSML para respostas da Alexa."""
+"""Sanitização, truncamento inteligente, escape XML e voz/nome SSML da Alexa."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ import re
 from collections.abc import Sequence
 from xml.sax.saxutils import escape
 
-from src.models import GroundingSource
+from src.models import GroundingSource, PersonalizedMessage, SpeakerIdentity
+from src.persona import sanitize_person_id, sanitize_user_name
 
 _FENCE_RE = re.compile(r"```[a-zA-Z0-9_+-]*\n?")
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)]+)\)")
@@ -87,6 +88,40 @@ def format_plain_for_speech(text: str, voice_name: str = "") -> str:
     if not cleaned:
         return ""
     return wrap_ssml_voice(escape(cleaned), voice_name=voice_name)
+
+
+def render_personalized_ssml(
+    message: PersonalizedMessage,
+    speaker: SpeakerIdentity | None = None,
+    *,
+    voice_name: str = "",
+) -> str:
+    """Renderiza fala SSML priorizando <alexa:name> por Voice ID e depois nome fixo."""
+    person_id = sanitize_person_id(speaker.person_id) if speaker else None
+    if person_id:
+        name_tag = f'<alexa:name type="first" personId="{person_id}"/>'
+        segments = [escape(part) for part in message.named_template.split("{name}")]
+        return wrap_ssml_voice(name_tag.join(segments), voice_name=voice_name)
+
+    display_name = sanitize_user_name(speaker.display_name) if speaker else None
+    if display_name:
+        return format_plain_for_speech(
+            message.named_template.format(name=display_name),
+            voice_name=voice_name,
+        )
+
+    return format_plain_for_speech(message.generic_text, voice_name=voice_name)
+
+
+def render_personalized_card(
+    message: PersonalizedMessage,
+    speaker: SpeakerIdentity | None = None,
+) -> str:
+    """Renderiza texto simples para SimpleCard sem tags SSML nem <alexa:name>."""
+    display_name = sanitize_user_name(speaker.display_name) if speaker else None
+    if display_name:
+        return message.named_template.format(name=display_name)
+    return message.generic_text
 
 
 def format_for_alexa_speech(text: str, max_chars: int = 650, voice_name: str = "") -> str:

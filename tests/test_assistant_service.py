@@ -16,11 +16,11 @@ from src.exceptions import (
     GeminiServiceError,
     GeminiTimeoutError,
 )
-from src.models import GeminiResponse, GroundingSource
-from src.profile_resolver import USER_NAME_SESSION_KEY
+from src.models import GeminiResponse, GroundingSource, SpeakerIdentity
+from src.profile_resolver import ACCOUNT_NAME_SESSION_KEY
 
 
-def _pick_first(options: Any) -> str:
+def _pick_first(options: Any) -> Any:
     return options[0]
 
 
@@ -53,20 +53,38 @@ def _service_with(
 
 
 class AssistantServiceTest(unittest.TestCase):
-    def test_launch_greets_user_by_name_with_ricardo_voice_and_clean_card(self) -> None:
+    def test_launch_with_voice_id_uses_alexa_name_tag_and_clean_card(self) -> None:
         service, _ = _service_with(
             GeminiResponse(text="Ok", model_used="gemini-4-hydrogen", latency_ms=100)
         )
-        reply = service.handle_launch(user_name="Thiago")
+        speaker = SpeakerIdentity(person_id="amzn1.ask.person.DEMO123")
+        reply = service.handle_launch(speaker=speaker)
+
+        self.assertEqual(
+            reply.speech,
+            '<voice name="Ricardo">Opa, a Alexa me chamou, precisa de algo, '
+            '<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>?</voice>',
+        )
+        self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo?")
+        self.assertNotIn("<alexa:name", reply.card_content)
+        self.assertIn("<alexa:name", reply.reprompt or "")
+        self.assertFalse(reply.should_end_session)
+
+    def test_launch_with_display_name_greets_user_by_name_and_clean_card(self) -> None:
+        service, _ = _service_with(
+            GeminiResponse(text="Ok", model_used="gemini-4-hydrogen", latency_ms=100)
+        )
+        speaker = SpeakerIdentity(display_name="Thiago")
+        reply = service.handle_launch(speaker=speaker)
+
         self.assertEqual(
             reply.speech,
             '<voice name="Ricardo">Opa, a Alexa me chamou, precisa de algo, Thiago?</voice>',
         )
         self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo, Thiago?")
         self.assertIn('<voice name="Ricardo">', reply.reprompt or "")
-        self.assertFalse(reply.should_end_session)
 
-    def test_query_updates_history_uses_ssml_once_on_repeat_and_preserves_user_name_on_clear(self) -> None:
+    def test_query_updates_history_uses_ssml_once_on_repeat_and_preserves_account_name_on_clear(self) -> None:
         response = GeminiResponse(
             text="**Brasília** é a capital do Brasil.",
             model_used="gemini-4-hydrogen",
@@ -74,9 +92,10 @@ class AssistantServiceTest(unittest.TestCase):
             sources=(GroundingSource(title="IBGE", uri="https://ibge.gov.br"),),
         )
         service, stub = _service_with(response)
-        session: dict[str, Any] = {USER_NAME_SESSION_KEY: "Thiago"}
+        speaker = SpeakerIdentity(display_name="Thiago")
+        session: dict[str, Any] = {ACCOUNT_NAME_SESSION_KEY: "Thiago"}
 
-        first = service.handle_query("QualIntent", "a capital do Brasil", session, user_name="Thiago")
+        first = service.handle_query("QualIntent", "a capital do Brasil", session, speaker=speaker)
         self.assertEqual(
             first.speech,
             '<voice name="Ricardo">Brasília é a capital do Brasil.</voice>',
@@ -86,19 +105,19 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertEqual(stub.calls[0][0], "Qual a capital do Brasil")
         self.assertFalse(first.should_end_session)
 
-        repeated = service.handle_repeat(session, user_name="Thiago")
+        repeated = service.handle_repeat(session, speaker=speaker)
         self.assertEqual(repeated.speech, first.speech)
         self.assertEqual(repeated.speech.count("<voice "), 1)
         self.assertEqual(repeated.card_content, first.card_content)
 
-        service.handle_query("PerguntarIntent", "e qual a população dela", session, user_name="Thiago")
+        service.handle_query("PerguntarIntent", "e qual a população dela", session, speaker=speaker)
         self.assertEqual(len(stub.calls[1][1]), 2)
 
-        cleared = service.handle_clear_history(session, user_name="Thiago")
+        cleared = service.handle_clear_history(session, speaker=speaker)
         self.assertIn("Thiago", cleared.speech)
-        self.assertEqual(session[USER_NAME_SESSION_KEY], "Thiago")
+        self.assertEqual(session[ACCOUNT_NAME_SESSION_KEY], "Thiago")
 
-        empty_repeat = service.handle_repeat(session, user_name="Thiago")
+        empty_repeat = service.handle_repeat(session, speaker=speaker)
         self.assertIn("Ainda nem comecei", empty_repeat.speech)
         self.assertIn("Thiago", empty_repeat.speech)
 
@@ -131,18 +150,21 @@ class AssistantServiceTest(unittest.TestCase):
         service, _ = _service_with(
             GeminiResponse(text="Ok", model_used="gemini-4-hydrogen", latency_ms=100)
         )
-        handoff = service.handle_handoff_to_alexa(user_name="Thiago")
+        person_speaker = SpeakerIdentity(person_id="amzn1.ask.person.DEMO123")
+        handoff = service.handle_handoff_to_alexa(speaker=person_speaker)
         self.assertTrue(handoff.should_end_session)
         self.assertIn("Alexa", handoff.speech)
-        self.assertIn("Thiago", handoff.speech)
+        self.assertIn('<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>', handoff.speech)
         self.assertIn('<voice name="Ricardo">', handoff.speech)
+        self.assertNotIn("<alexa:name", handoff.card_content)
 
         self.assertIn("chame a Alexa", service.handle_help().speech)
         self.assertIn("Alexa me passou meio cortado", service.handle_fallback().speech)
 
-        stop_reply = service.handle_stop(user_name="Thiago")
+        stop_reply = service.handle_stop(speaker=SpeakerIdentity(display_name="Thiago"))
         self.assertTrue(stop_reply.should_end_session)
         self.assertIn("Alexa", stop_reply.speech)
+        self.assertIn("Thiago", stop_reply.speech)
 
 
 if __name__ == "__main__":

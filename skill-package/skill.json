@@ -34,6 +34,9 @@
     "manifestVersion": "1.0",
     "permissions": [
       {
+        "name": "alexa::person_id:read"
+      },
+      {
         "name": "alexa::profile:given_name:read"
       }
     ],

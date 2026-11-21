@@ -29,14 +29,14 @@ class ObservabilityTest(unittest.TestCase):
             exc_info=None,
         )
         record.latency_ms = 340
-        record.model_used = "gemini-3.8-flash"
+        record.model_used = "gemini-4-hydrogen"
 
         serialized = formatter.format(record)
         parsed = json.loads(serialized)
 
         self.assertEqual(parsed["level"], "INFO")
         self.assertEqual(parsed["latency_ms"], 340)
-        self.assertEqual(parsed["model_used"], "gemini-3.8-flash")
+        self.assertEqual(parsed["model_used"], "gemini-4-hydrogen")
         self.assertNotIn("AIzaSySecretKey", parsed["message"])
         self.assertIn("[REDACTED_API_KEY]", parsed["message"])
 

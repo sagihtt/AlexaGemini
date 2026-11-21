@@ -12,7 +12,7 @@ from src.exceptions import ConfigError
 class AppConfigTest(unittest.TestCase):
     def test_defaults_with_valid_api_key(self) -> None:
         cfg = AppConfig.from_env({"GEMINI_API_KEY": "AIzaTestKey12345678901234567890"})
-        self.assertEqual(cfg.model, "gemini-3.8-flash")
+        self.assertEqual(cfg.model, "gemini-4-hydrogen")
         self.assertEqual(cfg.fallback_model, "gemini-3.1-flash-lite")
         self.assertEqual(cfg.thinking_level, "low")
         self.assertTrue(cfg.enable_google_search)
@@ -24,8 +24,8 @@ class AppConfigTest(unittest.TestCase):
         cfg = AppConfig.from_env(
             {
                 "GEMINI_API_KEY": "AIzaTestKey12345678901234567890",
-                "GEMINI_MODEL": "gemini-4-hydrogen",
-                "GEMINI_FALLBACK_MODEL": "gemini-3.8-flash",
+                "GEMINI_MODEL": "gemini-3.8-flash",
+                "GEMINI_FALLBACK_MODEL": "gemini-3.1-flash-lite",
                 "GEMINI_THINKING_LEVEL": "MEDIUM",
                 "GEMINI_ENABLE_GOOGLE_SEARCH": "false",
                 "GEMINI_TEMPERATURE": "0.4",
@@ -39,7 +39,7 @@ class AppConfigTest(unittest.TestCase):
                 "LOG_LEVEL": "debug",
             }
         )
-        self.assertEqual(cfg.model, "gemini-4-hydrogen")
+        self.assertEqual(cfg.model, "gemini-3.8-flash")
         self.assertEqual(cfg.thinking_level, "medium")
         self.assertFalse(cfg.enable_google_search)
         self.assertEqual(cfg.temperature, 0.4)

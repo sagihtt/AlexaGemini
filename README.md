@@ -4,14 +4,14 @@ Skill privada da Alexa em Python para conectar uma Echo Dot (5ª geração) à A
 
 ## Modelo recomendado para chave API paga
 
-A configuração padrão deste projeto usa o **`gemini-3.8-flash`** como modelo principal, com **`thinkingLevel` em `"low"`** e **Google Search Grounding** ativado, além de fallback automático para o **`gemini-3.1-flash-lite`** caso ocorra lentidão ou erro transitório.
+A configuração padrão deste projeto usa o **`gemini-4-hydrogen`** como modelo principal, com **`thinkingLevel` em `"low"`** e **Google Search Grounding** ativado, além de fallback automático para o **`gemini-3.1-flash-lite`** caso ocorra lentidão ou erro transitório.
 
 | Papel | Modelo | Motivo |
 | :--- | :--- | :--- |
-| Principal | `gemini-3.8-flash` (`thinkingLevel: low`) | Equilíbrio entre velocidade para voz, qualidade em pt-BR e custo ($0,75 / 1M tokens de entrada e $3,75 / 1M de saída na tabela introdutória até 31/12/2026). |
+| Principal | `gemini-4-hydrogen` (`thinkingLevel: low`) | Geração mais recente, mais rápida que o 3.8 Flash e com qualidade melhor em português (US$ 1,50 / 1M tokens de entrada e US$ 7,50 / 1M de saída). Forçar `low` evita o padrão `high` gastar tempo na Alexa. |
 | Contingência | `gemini-3.1-flash-lite` | Baixíssima latência sem raciocínio estendido nem busca web, salvando a resposta antes que a Alexa derrube a requisição aos 8 segundos. |
 
-Modelos pesados da linha Pro ou raciocínio profundo costumam estourar o teto de 8 segundos da Alexa, e o antigo `gemini-2.5-flash` entra em roteamento automático para `gemini-3.5-flash-lite` a partir de 01/12/2026. Veja a comparação completa em [docs/MODEL_SELECTION.md](docs/MODEL_SELECTION.md).
+Caso queira aproveitar a tarifa introdutória do **`gemini-3.8-flash`** (US$ 0,75 / US$ 3,75 por 1M de tokens até 31/12/2026), basta definir `GEMINI_MODEL=gemini-3.8-flash`. Modelos pesados da linha Pro ou raciocínio profundo costumam estourar o teto de 8 segundos da Alexa, e o antigo `gemini-2.5-flash` entra em roteamento automático para `gemini-3.5-flash-lite` a partir de 01/12/2026. Veja a comparação completa em [docs/MODEL_SELECTION.md](docs/MODEL_SELECTION.md).
 
 ## Arquitetura resumida
 
@@ -24,7 +24,7 @@ flowchart LR
     Service --> Memory["ConversationManager"]
     Service --> Formatter["speech_formatter.py"]
     Service --> Client["GeminiClient"]
-    Client -->|Principal| Flash["gemini-3.8-flash + Google Search"]
+    Client -->|Principal| Primary["gemini-4-hydrogen + Google Search"]
     Client -->|Fallback| Lite["gemini-3.1-flash-lite"]
 ```
 

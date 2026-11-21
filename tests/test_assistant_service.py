@@ -46,7 +46,7 @@ class AssistantServiceTest(unittest.TestCase):
     def test_query_updates_history_and_supports_repeat_and_clear(self) -> None:
         response = GeminiResponse(
             text="**Brasília** é a capital do Brasil.",
-            model_used="gemini-3.8-flash",
+            model_used="gemini-4-hydrogen",
             latency_ms=420,
             sources=(GroundingSource(title="IBGE", uri="https://ibge.gov.br"),),
         )
@@ -71,7 +71,7 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertEqual(service.handle_repeat(session).speech, "Ainda não respondi nada nesta conversa. Pode fazer uma pergunta.")
 
     def test_empty_slot_asks_user_to_repeat_without_calling_api(self) -> None:
-        response = GeminiResponse(text="Ok", model_used="gemini-3.8-flash", latency_ms=100)
+        response = GeminiResponse(text="Ok", model_used="gemini-4-hydrogen", latency_ms=100)
         service, stub = _service_with(response)
         reply = service.handle_query("ComoIntent", "   ", {})
         self.assertEqual(len(stub.calls), 0)
@@ -96,7 +96,7 @@ class AssistantServiceTest(unittest.TestCase):
 
     def test_launch_help_fallback_and_stop(self) -> None:
         service, _ = _service_with(
-            GeminiResponse(text="Ok", model_used="gemini-3.8-flash", latency_ms=100)
+            GeminiResponse(text="Ok", model_used="gemini-4-hydrogen", latency_ms=100)
         )
         self.assertIn("Gemini pronto", service.handle_launch().speech)
         self.assertIn("como", service.handle_help().speech)

@@ -54,7 +54,7 @@ sequenceDiagram
     participant Handler as AskGeminiIntentHandler
     participant Service as AssistantService
     participant Client as GeminiClient
-    participant Primary as gemini-3.8-flash
+    participant Primary as gemini-4-hydrogen
     participant Fallback as gemini-3.1-flash-lite
 
     User->>Alexa: "Como funciona um motor eletrico?"

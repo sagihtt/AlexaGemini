@@ -62,7 +62,7 @@ ask deploy
 2. Ajuste **Configuration** > **General configuration** > **Timeout** para **10 seconds** (o padrão de 3s derruba chamadas antes do limite da Alexa).
 3. Em **Configuration** > **Environment variables**, adicione ao menos:
    - `GEMINI_API_KEY`: sua chave paga do Google AI Studio.
-   - `GEMINI_MODEL`: `gemini-3.8-flash`
+   - `GEMINI_MODEL`: `gemini-4-hydrogen`
    - `GEMINI_FALLBACK_MODEL`: `gemini-3.1-flash-lite`
    - `GEMINI_THINKING_LEVEL`: `low`
    - `GEMINI_ENABLE_GOOGLE_SEARCH`: `true`

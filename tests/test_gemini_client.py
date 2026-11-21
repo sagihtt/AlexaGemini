@@ -66,7 +66,7 @@ class FakeTransport:
 def _make_config(**overrides: Any) -> AppConfig:
     params: dict[str, Any] = {
         "api_key": "AIzaTestKey12345678901234567890",
-        "model": "gemini-3.8-flash",
+        "model": "gemini-4-hydrogen",
         "fallback_model": "gemini-3.1-flash-lite",
         "thinking_level": "low",
         "enable_google_search": True,
@@ -106,7 +106,7 @@ class GeminiClientTest(unittest.TestCase):
         reply = client.generate_reply("Vai chover hoje?", [Turn("user", "Oi"), Turn("model", "Olá")])
 
         self.assertEqual(reply.text, "A previsão indica sol hoje.")
-        self.assertEqual(reply.model_used, "gemini-3.8-flash")
+        self.assertEqual(reply.model_used, "gemini-4-hydrogen")
         self.assertFalse(reply.fallback_used)
         self.assertEqual(len(reply.sources), 1)
         self.assertEqual(reply.sources[0].title, "INMET")
@@ -116,7 +116,7 @@ class GeminiClientTest(unittest.TestCase):
         call = transport.calls[0]
         self.assertEqual(
             call["url"],
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
         )
         self.assertNotIn("key=", call["url"])
         self.assertEqual(call["headers"]["x-goog-api-key"], "AIzaTestKey12345678901234567890")

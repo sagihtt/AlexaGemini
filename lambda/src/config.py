@@ -56,7 +56,7 @@ class AppConfig:
     """Configuração imutável e validada do assistente."""
 
     api_key: str
-    model: str = "gemini-3.8-flash"
+    model: str = "gemini-4-hydrogen"
     fallback_model: str = "gemini-3.1-flash-lite"
     thinking_level: str = "low"
     enable_google_search: bool = True
@@ -150,7 +150,7 @@ class AppConfig:
 
         return cls(
             api_key=api_key,
-            model=get_str("GEMINI_MODEL", "gemini-3.8-flash"),
+            model=get_str("GEMINI_MODEL", "gemini-4-hydrogen"),
             fallback_model=get_str("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite"),
             thinking_level=get_str("GEMINI_THINKING_LEVEL", "low").lower(),
             enable_google_search=get_bool("GEMINI_ENABLE_GOOGLE_SEARCH", True),

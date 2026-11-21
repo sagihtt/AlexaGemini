@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import random
 from typing import Any
 
 from src.config import AppConfig
@@ -17,12 +18,33 @@ from src.exceptions import (
 from src.gemini_client import GeminiClient
 from src.intent_parser import build_user_prompt
 from src.models import SkillReply
-from src.speech_formatter import format_for_alexa_speech, format_for_card
+from src.persona import (
+    Chooser,
+    build_auth_error_reply,
+    build_blocked_error_reply,
+    build_clear_history_reply,
+    build_empty_slot_reply,
+    build_fallback_reply,
+    build_handoff_to_alexa,
+    build_help_reply,
+    build_launch_greeting,
+    build_rate_limit_reply,
+    build_repeat_empty_reply,
+    build_reprompt,
+    build_service_error_reply,
+    build_stop_goodbye,
+    build_timeout_reply,
+    build_unexpected_error_reply,
+)
+from src.speech_formatter import (
+    format_for_alexa_speech,
+    format_for_card,
+    format_plain_for_speech,
+)
 
 logger = logging.getLogger("alexa_gemini.service")
 
 DEFAULT_CARD_TITLE = "Assistente Gemini"
-DEFAULT_REPROMPT = "Quer perguntar mais alguma coisa?"
 
 
 class AssistantService:
@@ -33,179 +55,147 @@ class AssistantService:
         config: AppConfig,
         gemini_client: GeminiClient,
         conversation: ConversationManager,
+        chooser: Chooser = random.choice,
     ) -> None:
         self._config = config
         self._gemini = gemini_client
         self._conversation = conversation
+        self._chooser = chooser
 
-    def handle_launch(self) -> SkillReply:
-        """Mensagem inicial quando o usuário abre a skill sem pergunta direta."""
-        speech = "Gemini pronto. Pode fazer sua pergunta."
+    def _voice_reply(
+        self,
+        plain_text: str,
+        *,
+        reprompt: str | None = None,
+        card_content: str | None = None,
+        should_end_session: bool = False,
+    ) -> SkillReply:
+        voice = self._config.voice_name
         return SkillReply(
-            speech=speech,
-            reprompt="Qual é a sua pergunta?",
+            speech=format_plain_for_speech(plain_text, voice_name=voice),
+            reprompt=format_plain_for_speech(reprompt, voice_name=voice) if reprompt else None,
             card_title=DEFAULT_CARD_TITLE,
-            card_content=speech,
+            card_content=card_content if card_content is not None else plain_text,
+            should_end_session=should_end_session,
         )
+
+    def handle_launch(self, user_name: str | None = None) -> SkillReply:
+        """Saudação inicial personalizada ao entrar na conversa com o Gemini."""
+        greeting, reprompt = build_launch_greeting(user_name, chooser=self._chooser)
+        return self._voice_reply(greeting, reprompt=reprompt)
 
     def handle_query(
         self,
         intent_name: str,
         raw_slot_value: str | None,
         session_attributes: dict[str, Any],
+        user_name: str | None = None,
     ) -> SkillReply:
         """Processa uma pergunta de voz, mantém contexto e formata voz + cartão."""
         prompt = build_user_prompt(intent_name, raw_slot_value)
         if not prompt:
-            speech = "Não entendi a sua pergunta. Pode repetir?"
-            return SkillReply(
-                speech=speech,
+            return self._voice_reply(
+                build_empty_slot_reply(),
                 reprompt="Pode repetir o que gostaria de saber?",
-                card_title=DEFAULT_CARD_TITLE,
-                card_content=speech,
             )
 
         history = self._conversation.get_history(session_attributes)
+        reprompt_plain = build_reprompt(chooser=self._chooser)
 
         try:
             result = self._gemini.generate_reply(prompt, history)
         except GeminiAuthError as exc:
             logger.error("Erro de autenticação na API do Gemini: %s", exc)
-            speech = (
-                "A chave da API do Gemini foi recusada ou não tem permissão. "
-                "Confira a configuração da conta no Google AI Studio."
-            )
-            return SkillReply(
-                speech=speech,
-                reprompt=DEFAULT_REPROMPT,
-                card_title=DEFAULT_CARD_TITLE,
-                card_content=speech,
-            )
+            return self._voice_reply(build_auth_error_reply(), reprompt=reprompt_plain)
         except GeminiRateLimitError as exc:
             logger.warning("Limite de requisições atingido no Gemini: %s", exc)
-            speech = (
-                "O Gemini atingiu o limite temporário de requisições. "
-                "Tente novamente em alguns segundos."
-            )
-            return SkillReply(
-                speech=speech,
-                reprompt=DEFAULT_REPROMPT,
-                card_title=DEFAULT_CARD_TITLE,
-                card_content=speech,
-            )
+            return self._voice_reply(build_rate_limit_reply(), reprompt=reprompt_plain)
         except GeminiTimeoutError as exc:
             logger.warning("Timeout aguardando resposta do Gemini: %s", exc)
-            speech = (
-                "O Gemini demorou mais que o esperado para responder. "
-                "Pode fazer uma pergunta mais direta?"
-            )
-            return SkillReply(
-                speech=speech,
-                reprompt=DEFAULT_REPROMPT,
-                card_title=DEFAULT_CARD_TITLE,
-                card_content=speech,
-            )
+            return self._voice_reply(build_timeout_reply(), reprompt=reprompt_plain)
         except GeminiBlockedError as exc:
             logger.info("Resposta bloqueada por segurança: %s", exc)
-            speech = "Não consegui responder a esse pedido por causa das políticas de segurança."
-            return SkillReply(
-                speech=speech,
-                reprompt=DEFAULT_REPROMPT,
-                card_title=DEFAULT_CARD_TITLE,
-                card_content=speech,
-            )
+            return self._voice_reply(build_blocked_error_reply(), reprompt=reprompt_plain)
         except GeminiServiceError as exc:
             logger.error("Erro do serviço Gemini: %s", exc)
-            speech = "Não consegui falar com o Gemini agora. Tente novamente em instantes."
-            return SkillReply(
-                speech=speech,
-                reprompt=DEFAULT_REPROMPT,
-                card_title=DEFAULT_CARD_TITLE,
-                card_content=speech,
-            )
+            return self._voice_reply(build_service_error_reply(), reprompt=reprompt_plain)
         except Exception:
             logger.exception("Erro inesperado ao consultar o Gemini.")
-            speech = "Tive um problema inesperado para responder agora. Tente novamente."
-            return SkillReply(
-                speech=speech,
-                reprompt=DEFAULT_REPROMPT,
-                card_title=DEFAULT_CARD_TITLE,
-                card_content=speech,
-            )
+            return self._voice_reply(build_unexpected_error_reply(), reprompt=reprompt_plain)
 
         self._conversation.append_exchange(session_attributes, prompt, result.text)
-        speech = format_for_alexa_speech(result.text, max_chars=self._config.max_speech_chars)
+        voice = self._config.voice_name
+        speech = format_for_alexa_speech(
+            result.text,
+            max_chars=self._config.max_speech_chars,
+            voice_name=voice,
+        )
         card_content = format_for_card(result.text, sources=result.sources)
         self._conversation.save_last_reply(session_attributes, speech, card_content)
 
         return SkillReply(
             speech=speech,
-            reprompt=DEFAULT_REPROMPT,
+            reprompt=format_plain_for_speech(reprompt_plain, voice_name=voice),
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content,
         )
 
-    def handle_clear_history(self, session_attributes: dict[str, Any]) -> SkillReply:
-        """Apaga o histórico da sessão mantendo o canal aberto para nova pergunta."""
+    def handle_clear_history(
+        self,
+        session_attributes: dict[str, Any],
+        user_name: str | None = None,
+    ) -> SkillReply:
+        """Apaga o histórico da sessão mantendo o canal aberto e preservando o nome."""
         self._conversation.clear(session_attributes)
-        speech = "Pronto, comecei uma conversa nova. O que você quer saber?"
-        return SkillReply(
-            speech=speech,
-            reprompt="Pode fazer sua nova pergunta.",
-            card_title=DEFAULT_CARD_TITLE,
-            card_content=speech,
-        )
+        message, reprompt = build_clear_history_reply(user_name, chooser=self._chooser)
+        return self._voice_reply(message, reprompt=reprompt)
 
-    def handle_repeat(self, session_attributes: dict[str, Any]) -> SkillReply:
+    def handle_repeat(
+        self,
+        session_attributes: dict[str, Any],
+        user_name: str | None = None,
+    ) -> SkillReply:
         """Repete a última resposta salva na sessão atual."""
         last_reply = self._conversation.get_last_reply(session_attributes)
         if not last_reply:
-            speech = "Ainda não respondi nada nesta conversa. Pode fazer uma pergunta."
-            return SkillReply(
-                speech=speech,
+            return self._voice_reply(
+                build_repeat_empty_reply(user_name),
                 reprompt="Qual é a sua pergunta?",
-                card_title=DEFAULT_CARD_TITLE,
-                card_content=speech,
             )
 
         speech, card_content = last_reply
+        reprompt_plain = build_reprompt(chooser=self._chooser)
         return SkillReply(
             speech=speech,
-            reprompt=DEFAULT_REPROMPT,
+            reprompt=format_plain_for_speech(reprompt_plain, voice_name=self._config.voice_name),
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content,
         )
 
     def handle_help(self) -> SkillReply:
         """Explica exemplos de comandos aceitos pelo modelo de voz."""
-        speech = (
-            "Você pode perguntar qualquer coisa começando com como, o que, por que, "
-            "quem, traduz ou me diz. Também pode pedir para repetir, limpar conversa ou parar."
-        )
-        return SkillReply(
-            speech=speech,
+        return self._voice_reply(
+            build_help_reply(),
             reprompt="O que você gostaria de perguntar?",
-            card_title=DEFAULT_CARD_TITLE,
-            card_content=speech,
         )
 
     def handle_fallback(self) -> SkillReply:
         """Orienta o usuário quando a frase não encaixar em nenhum intent."""
-        speech = "Não captei direito. Tente começar sua frase com me diz, como ou o que."
-        return SkillReply(
-            speech=speech,
+        return self._voice_reply(
+            build_fallback_reply(),
             reprompt="Pode tentar perguntar de outro jeito?",
-            card_title=DEFAULT_CARD_TITLE,
-            card_content=speech,
         )
 
-    def handle_stop(self) -> SkillReply:
-        """Encerra a sessão atual de forma educada."""
-        speech = "Até mais."
-        return SkillReply(
-            speech=speech,
-            reprompt=None,
-            card_title=DEFAULT_CARD_TITLE,
-            card_content=speech,
+    def handle_handoff_to_alexa(self, user_name: str | None = None) -> SkillReply:
+        """Encerra a sessão devolvendo o controle para a Alexa."""
+        return self._voice_reply(
+            build_handoff_to_alexa(user_name, chooser=self._chooser),
+            should_end_session=True,
+        )
+
+    def handle_stop(self, user_name: str | None = None) -> SkillReply:
+        """Encerra a sessão atual em comandos de parada ou cancelamento."""
+        return self._voice_reply(
+            build_stop_goodbye(user_name, chooser=self._chooser),
             should_end_session=True,
         )

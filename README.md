@@ -64,6 +64,8 @@ repo-alexa/
 │       ├── intent_parser.py
 │       ├── models.py
 │       ├── observability.py
+│       ├── persona.py
+│       ├── profile_resolver.py
 │       ├── progressive_response.py
 │       └── speech_formatter.py
 ├── scripts/
@@ -77,6 +79,8 @@ repo-alexa/
     ├── test_gemini_client.py
     ├── test_intent_parser.py
     ├── test_observability.py
+    ├── test_persona.py
+    ├── test_profile_resolver.py
     ├── test_skill_package.py
     └── test_speech_formatter.py
 ```
@@ -92,8 +96,8 @@ python scripts/validate_skill.py
 # 2. Rodar a suíte de testes unitários
 python -m unittest discover -s tests -v
 
-# 3. Simular conversa no terminal sem gastar cota da API
-python scripts/simulate_local.py --mock
+# 3. Simular conversa no terminal sem gastar cota da API (com saudação personalizada)
+python scripts/simulate_local.py --mock --name Thiago
 ```
 
 Para testar no terminal usando sua chave real da API paga, copie `.env.example` para `.env`, preencha `GEMINI_API_KEY` e execute:
@@ -104,10 +108,10 @@ python scripts/simulate_local.py
 
 ## Comandos de voz disponíveis na Echo Dot
 
-- Abrir conversa: *"Alexa, abrir assistente gemini"*
+- Abrir conversa: *"Alexa, abrir assistente gemini"* (ou rotina *"Alexa, chama o Gemini"* descrita em [docs/GUIA_ECHO_DOT_5.md](docs/GUIA_ECHO_DOT_5.md))
 - Perguntar direto: *"Alexa, pergunte ao assistente gemini como funciona um motor elétrico"*
 - Formas naturais dentro da sessão: *"como..."*, *"o que..."*, *"por que..."*, *"quem..."*, *"qual..."*, *"quais..."*, *"quanto..."*, *"quando..."*, *"onde..."*, *"traduza..."*, *"resuma..."*, *"me diz..."*, *"pesquisa..."*
-- Controles durante a sessão: *"repetir"*, *"nova conversa"* (ou *"limpar conversa"*), *"ajuda"* e *"parar"*
+- Controles durante a sessão: *"repetir"*, *"nova conversa"* (ou *"limpar conversa"*), *"ajuda"*, *"parar"*, *"chama ela"*, *"devolve pra ela"*, *"chame a Alexa"* e *"tchau gemini"*
 
 ## Documentação detalhada
 

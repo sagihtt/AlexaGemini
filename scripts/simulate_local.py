@@ -20,6 +20,7 @@ from src.conversation import ConversationManager  # noqa: E402
 from src.gemini_client import GeminiClient, HttpResponse  # noqa: E402
 from src.models import SkillReply  # noqa: E402
 from src.observability import configure_logging  # noqa: E402
+from src.persona import sanitize_user_name  # noqa: E402
 
 _PHRASE_PREFIX_MAP: tuple[tuple[str, str], ...] = (
     ("o que ", "OQueIntent"),
@@ -50,6 +51,28 @@ _CLEAR_COMMANDS = frozenset(
         "recomeçar conversa",
         "limpar histórico",
         "começar do zero",
+    }
+)
+_HANDOFF_COMMANDS = frozenset(
+    {
+        "chame a alexa",
+        "chama a alexa",
+        "gemini chame a alexa",
+        "gemini chama a alexa",
+        "gemini, chame a alexa",
+        "gemini, chama a alexa",
+        "devolve para a alexa",
+        "devolva para a alexa",
+        "passa para a alexa",
+        "volta para a alexa",
+        "voltar para a alexa",
+        "quero falar com a alexa",
+        "chama ela",
+        "chame ela",
+        "devolve pra ela",
+        "passa pra ela",
+        "tchau gemini",
+        "valeu gemini",
     }
 )
 _REPEAT_COMMANDS = frozenset({"repetir", "repita", "repete"})
@@ -125,19 +148,21 @@ def _route_utterance(text: str) -> tuple[str, str | None]:
 
 
 def _print_reply(reply: SkillReply) -> None:
-    print(f"\n[Alexa Fala ({len(reply.speech)} chars)]: {reply.speech}")
+    print(f"\n[Alexa SSML Fala ({len(reply.speech)} chars)]: {reply.speech}")
     print(f"[App Card - {reply.card_title}]:\n{reply.card_content}")
     if reply.reprompt and not reply.should_end_session:
         print(f"[Reprompt]: {reply.reprompt}")
     print("-" * 60)
 
 
-def run_simulator(use_mock: bool) -> int:
+def run_simulator(use_mock: bool, cli_name: str | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
 
     _load_dotenv(REPO_ROOT / ".env")
     env = dict(os.environ)
+    if cli_name is not None:
+        env["ALEXA_USER_NAME"] = cli_name
     if use_mock:
         env["GEMINI_API_KEY"] = "AIzaMockKeyForLocalSimulation00000000"
         env.setdefault("LOG_LEVEL", "WARNING")
@@ -152,41 +177,46 @@ def run_simulator(use_mock: bool) -> int:
     )
     service = AssistantService(config=config, gemini_client=client, conversation=conversation)
 
+    user_name = sanitize_user_name(config.user_name)
     mode_label = "OFFLINE (MOCK)" if use_mock else f"AO VIVO ({config.model})"
-    print(f"Simulador Assistente Gemini [{mode_label}]")
-    print("Comandos extras: limpar | repetir | ajuda | sair")
+    voice_label = config.voice_name or "padrão Alexa"
+    print(f"Simulador Assistente Gemini [{mode_label} | voz={voice_label} | nome={user_name or '-'}]")
+    print("Comandos extras: limpar | repetir | ajuda | chame a alexa | sair")
     print("=" * 60)
 
     session_attributes: dict[str, Any] = {}
-    _print_reply(service.handle_launch())
+    _print_reply(service.handle_launch(user_name=user_name))
 
     while True:
         try:
             raw_input = input("Você: ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
-            _print_reply(service.handle_stop())
+            _print_reply(service.handle_stop(user_name=user_name))
             break
 
         if not raw_input:
             continue
 
         normalized = raw_input.lower()
+        if normalized in _HANDOFF_COMMANDS:
+            _print_reply(service.handle_handoff_to_alexa(user_name=user_name))
+            break
         if normalized in _STOP_COMMANDS:
-            _print_reply(service.handle_stop())
+            _print_reply(service.handle_stop(user_name=user_name))
             break
         if normalized in _CLEAR_COMMANDS:
-            _print_reply(service.handle_clear_history(session_attributes))
+            _print_reply(service.handle_clear_history(session_attributes, user_name=user_name))
             continue
         if normalized in _REPEAT_COMMANDS:
-            _print_reply(service.handle_repeat(session_attributes))
+            _print_reply(service.handle_repeat(session_attributes, user_name=user_name))
             continue
         if normalized in _HELP_COMMANDS:
             _print_reply(service.handle_help())
             continue
 
         intent_name, slot_value = _route_utterance(raw_input)
-        reply = service.handle_query(intent_name, slot_value, session_attributes)
+        reply = service.handle_query(intent_name, slot_value, session_attributes, user_name=user_name)
         _print_reply(reply)
 
     return 0
@@ -199,8 +229,13 @@ def main() -> int:
         action="store_true",
         help="Executa sem chamar a API real do Gemini (não exige chave paga).",
     )
+    parser.add_argument(
+        "--name",
+        default=None,
+        help="Define o primeiro nome do usuário para simular saudação personalizada.",
+    )
     args = parser.parse_args()
-    return run_simulator(use_mock=args.mock)
+    return run_simulator(use_mock=args.mock, cli_name=args.name)
 
 
 if __name__ == "__main__":

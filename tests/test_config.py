@@ -19,6 +19,9 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.max_output_tokens, 512)
         self.assertEqual(cfg.request_timeout_sec, 5.5)
         self.assertEqual(cfg.total_budget_sec, 6.8)
+        self.assertEqual(cfg.voice_name, "Ricardo")
+        self.assertEqual(cfg.user_name, "")
+        self.assertTrue(cfg.use_alexa_profile_name)
 
     def test_env_overrides(self) -> None:
         cfg = AppConfig.from_env(
@@ -36,6 +39,9 @@ class AppConfigTest(unittest.TestCase):
                 "ALEXA_MAX_SESSION_BYTES": "10000",
                 "ALEXA_MAX_SPEECH_CHARS": "500",
                 "ALEXA_ENABLE_PROGRESSIVE_RESPONSE": "true",
+                "ALEXA_VOICE_NAME": "Vitoria",
+                "ALEXA_USER_NAME": "Thiago",
+                "ALEXA_USE_PROFILE_NAME": "false",
                 "LOG_LEVEL": "debug",
             }
         )
@@ -45,7 +51,27 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.temperature, 0.4)
         self.assertEqual(cfg.max_output_tokens, 768)
         self.assertTrue(cfg.enable_progressive_response)
+        self.assertEqual(cfg.voice_name, "Vitoria")
+        self.assertEqual(cfg.user_name, "Thiago")
+        self.assertFalse(cfg.use_alexa_profile_name)
         self.assertEqual(cfg.log_level, "DEBUG")
+
+    def test_accepts_empty_voice_and_rejects_unsupported_voice_name(self) -> None:
+        cfg = AppConfig.from_env(
+            {
+                "GEMINI_API_KEY": "AIzaTestKey12345678901234567890",
+                "ALEXA_VOICE_NAME": "",
+            }
+        )
+        self.assertEqual(cfg.voice_name, "")
+
+        with self.assertRaises(ConfigError):
+            AppConfig.from_env(
+                {
+                    "GEMINI_API_KEY": "AIzaTestKey12345678901234567890",
+                    "ALEXA_VOICE_NAME": "Thiago",
+                }
+            )
 
     def test_rejects_missing_or_placeholder_api_key(self) -> None:
         with self.assertRaises(ConfigError):

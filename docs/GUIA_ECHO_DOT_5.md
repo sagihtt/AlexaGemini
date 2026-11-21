@@ -167,11 +167,42 @@ Muito útil quando você quer desconectar a Echo Dot para mandar áudio do YouTu
 
 ---
 
+### Rotina 4: "Chama o Gemini" (Alexa chama o Gemini com voz própria e nome da pessoa)
+
+Esta rotina permite chamar o Gemini de forma natural dizendo *"Alexa, chama o Gemini"*. Como a skill usa a voz SSML masculina **Ricardo**, você escuta a Alexa passando a vez e o Gemini respondendo com outra voz, chamando você pelo primeiro nome (*"Opa, a Alexa me chamou, precisa de algo, Thiago?"*).
+
+1. Em **Mais** > **Rotinas**, toque no **`+`**.
+2. Nome da rotina: `Chama o Gemini`.
+3. Em **Quando isso acontecer**:
+   - Escolha **Voz** e digite `chama o gemini`.
+   - Toque em **+ Adicionar outra frase** para incluir variações curtas que você costuma falar, como `gemini`, `chamar o gemini`, `chama o gêmini` e `chamar o gêmini`.
+   - Toque em **Avançar**.
+4. Em **Adicionar ação** (Ação 1, opcional, na voz da própria Alexa):
+   - Escolha **Alexa diz** > **Personalizado**.
+   - Digite `Já tô chamando.` e toque em **Avançar**.
+   - *(Se preferir resposta ainda mais rápida, pule a Ação 1.)*
+5. Em **Adicionar ação** (Ação final, precisa ficar por último):
+   - Escolha **Personalizado**.
+   - Digite exatamente: `abrir assistente gemini`
+   - Toque em **Avançar**.
+6. Em **De**, selecione a sua **Echo Dot 5ª geração** e toque em **Salvar**.
+
+#### Como liberar o seu nome (e o Voice ID da família)
+1. Após publicar a skill em modo **Development**, abra o aplicativo **Amazon Alexa** no celular e vá em **Mais** > **Skills e Jogos** > **Suas Skills** > **Dev** > **Assistente Gemini** > **Configurações** > **Gerenciar permissões** e ative **Nome do cliente (Customer Given Name)**.
+2. Se outras pessoas usarem a mesma Echo Dot, ative o **Voice ID** no app Alexa (**Mais** > **Configurações** > **Seu perfil e família** > **ID de voz**) para que a skill identifique quem está falando e cumprimente cada pessoa pelo próprio nome.
+3. Como reserva (ou caso não queira liberar permissão de perfil), preencha `ALEXA_USER_NAME=SeuNome` nas variáveis de ambiente da Lambda ou no `.env`.
+
+#### Como devolver a vez para a Alexa depois da conversa
+* Diga *"parar"*, *"chama ela"*, *"devolve pra ela"* ou *"tchau gemini"*. O Gemini responde com uma despedida bem-humorada (por exemplo, *"Fechado, Thiago, vou devolver pra Alexa. Até mais."*) e encerra a sessão.
+* **Detalhe da palavra de despertar:** como o padrão da Echo Dot é acordar ao ouvir *"Alexa"*, dizer *"chame a Alexa"* às vezes acorda a própria Alexa logo em seguida. Se preferir usar *"chame a Alexa"* o tempo todo sem interferir, você pode trocar a palavra de despertar da Echo Dot para `"Echo"` nas configurações do dispositivo ou usar *"chama ela"* / *"tchau gemini"*.
+
+---
+
 ## 5. Checklist rápido assim que a Echo Dot 5 chegar
 
 1. Ligar na tomada, abrir o app Alexa no celular e concluir a conexão no Wi-Fi da casa.
 2. Parear o som Bluetooth nas configurações da Echo Dot.
 3. Ativar **Modo Breve**, **Modo Sussurro**, **Spotify padrão**, **Detecção de movimento por ultrassom**, **Google Agenda** e limpar notificações de compras.
-4. Criar as rotinas **Ligar som**, **Desligar som** e **Bom dia**.
+4. Criar as rotinas **Ligar som**, **Desligar som**, **Bom dia** e **Chama o Gemini**.
 5. Testar: *"Alexa, ligar som"*, *"Alexa, tocar [música]"*, controle pelo Spotify Connect no celular e *"Alexa, desligar som"*.
-6. Quando quiser habilitar o Google Gemini por voz na caixinha, seguir o passo a passo em [DEPLOYMENT.md](DEPLOYMENT.md).
+6. Quando quiser habilitar o Google Gemini por voz na caixinha, seguir o passo a passo em [DEPLOYMENT.md](DEPLOYMENT.md) e liberar a permissão de nome no app Alexa.

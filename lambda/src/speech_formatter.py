@@ -1,4 +1,4 @@
-"""Sanitização, truncamento inteligente e escape XML/SSML para respostas da Alexa."""
+"""Sanitização, truncamento inteligente, escape XML e voz SSML para respostas da Alexa."""
 
 from __future__ import annotations
 
@@ -72,13 +72,33 @@ def truncate_smart(text: str, max_chars: int) -> str:
     return f"{cut_window.rstrip(' ,;:-')}."
 
 
-def format_for_alexa_speech(text: str, max_chars: int = 650) -> str:
-    """Prepara a resposta para o motor TTS/SSML da Alexa."""
+def wrap_ssml_voice(escaped_text: str, voice_name: str = "") -> str:
+    """Envolve texto já escapado com a tag SSML <voice> de forma idempotente."""
+    if not voice_name or not escaped_text:
+        return escaped_text
+    if escaped_text.startswith("<voice ") and escaped_text.endswith("</voice>"):
+        return escaped_text
+    return f'<voice name="{voice_name}">{escaped_text}</voice>'
+
+
+def format_plain_for_speech(text: str, voice_name: str = "") -> str:
+    """Escapa texto simples para SSML e aplica a voz configurada."""
+    cleaned = _ALL_WHITESPACE_RE.sub(" ", text).strip()
+    if not cleaned:
+        return ""
+    return wrap_ssml_voice(escape(cleaned), voice_name=voice_name)
+
+
+def format_for_alexa_speech(text: str, max_chars: int = 650, voice_name: str = "") -> str:
+    """Prepara a resposta do Gemini para o motor TTS/SSML da Alexa."""
     plain = strip_markdown(text)
     if not plain:
-        return "Não encontrei uma resposta para isso."
+        return format_plain_for_speech(
+            "Não encontrei uma resposta para isso.",
+            voice_name=voice_name,
+        )
     shortened = truncate_smart(plain, max_chars=max_chars)
-    return escape(shortened)
+    return wrap_ssml_voice(escape(shortened), voice_name=voice_name)
 
 
 def format_for_card(text: str, sources: Sequence[GroundingSource] = ()) -> str:

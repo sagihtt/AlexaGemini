@@ -191,6 +191,27 @@
             "limpar histórico",
             "começar do zero"
           ]
+        },
+        {
+          "name": "DevolverAlexaIntent",
+          "samples": [
+            "chame a alexa",
+            "chama a alexa",
+            "gemini chame a alexa",
+            "gemini chama a alexa",
+            "devolve para a alexa",
+            "devolva para a alexa",
+            "passa para a alexa",
+            "volta para a alexa",
+            "voltar para a alexa",
+            "quero falar com a alexa",
+            "chama ela",
+            "chame ela",
+            "devolve pra ela",
+            "passa pra ela",
+            "tchau gemini",
+            "valeu gemini"
+          ]
         }
       ],
       "types": []

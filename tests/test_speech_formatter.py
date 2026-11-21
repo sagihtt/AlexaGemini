@@ -9,8 +9,10 @@ from src.models import GroundingSource
 from src.speech_formatter import (
     format_for_alexa_speech,
     format_for_card,
+    format_plain_for_speech,
     strip_markdown,
     truncate_smart,
+    wrap_ssml_voice,
 )
 
 
@@ -51,6 +53,16 @@ class SpeechFormatterTest(unittest.TestCase):
         self.assertIn("&amp;", speech)
         self.assertIn("&lt;", speech)
         self.assertIn("&gt;", speech)
+
+    def test_wrap_ssml_voice_is_idempotent_and_escapes_before_wrapping(self) -> None:
+        wrapped = format_for_alexa_speech("A & B > C", voice_name="Ricardo")
+        self.assertEqual(wrapped, '<voice name="Ricardo">A &amp; B &gt; C</voice>')
+        self.assertEqual(wrap_ssml_voice(wrapped, "Ricardo"), wrapped)
+        self.assertEqual(wrap_ssml_voice("Texto puro", ""), "Texto puro")
+        self.assertEqual(
+            format_plain_for_speech("Oi <Thiago> & Alexa", voice_name="Ricardo"),
+            '<voice name="Ricardo">Oi &lt;Thiago&gt; &amp; Alexa</voice>',
+        )
 
     def test_format_for_card_deduplicates_sources_and_limits_to_three(self) -> None:
         sources = [

@@ -24,7 +24,9 @@ REQUIRED_BUILTIN_INTENTS = frozenset(
         "AMAZON.RepeatIntent",
     }
 )
-ALLOWED_SLOTLESS_CUSTOM_INTENTS = frozenset({"LimparContextoIntent"})
+ALLOWED_SLOTLESS_CUSTOM_INTENTS = frozenset(
+    {"LimparContextoIntent", "DevolverAlexaIntent"}
+)
 _INVOCATION_RE = re.compile(r"^[a-záàâãéêíóôõúç]+(?:\s+[a-záàâãéêíóôõúç]+)+$")
 
 
@@ -100,6 +102,10 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
 
         for sample in samples:
             normalized = sample.strip().lower()
+            if normalized.startswith("alexa ") or normalized == "alexa":
+                errors.append(
+                    f"pt-BR.json: utterance {sample!r} em {name} não deve começar com a wake word 'alexa'."
+                )
             if normalized in seen_samples:
                 errors.append(
                     f"pt-BR.json: utterance duplicada {sample!r} entre {seen_samples[normalized]} e {name}."

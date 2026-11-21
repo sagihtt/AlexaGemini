@@ -10,10 +10,11 @@ from src.exceptions import ConfigError
 
 PLACEHOLDER_API_KEY = "COLE_SUA_CHAVE_AQUI"
 VALID_THINKING_LEVELS = frozenset({"", "minimal", "low", "medium", "high", "xhigh"})
+VALID_VOICE_NAMES = frozenset({"", "Ricardo", "Camila", "Vitoria"})
 
 DEFAULT_SYSTEM_PROMPT = (
-    "Você é um assistente de voz pessoal rodando em uma Echo Dot no Brasil. "
-    "Responda em português do Brasil de forma natural, clara e objetiva, "
+    "Você é o Google Gemini atendendo em uma Echo Dot no Brasil a convite da Alexa. "
+    "Responda em português do Brasil de forma natural, leve e direta, "
     "em no máximo 3 frases curtas adequadas para leitura em voz alta. "
     "Não use markdown, asteriscos, marcadores de lista, links ou emojis."
 )
@@ -69,6 +70,9 @@ class AppConfig:
     max_session_bytes: int = 12000
     max_speech_chars: int = 650
     enable_progressive_response: bool = False
+    voice_name: str = "Ricardo"
+    user_name: str = ""
+    use_alexa_profile_name: bool = True
     log_level: str = "INFO"
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
 
@@ -123,6 +127,12 @@ class AppConfig:
         if self.max_speech_chars < 100:
             raise ConfigError("ALEXA_MAX_SPEECH_CHARS deve ser pelo menos 100.")
 
+        if self.voice_name not in VALID_VOICE_NAMES:
+            raise ConfigError(
+                f"ALEXA_VOICE_NAME inválido: {self.voice_name!r}. "
+                "A Alexa pt-BR aceita apenas 'Ricardo', 'Camila', 'Vitoria' ou vazio ''."
+            )
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> AppConfig:
         """Constrói AppConfig a partir de variáveis de ambiente (ou mapeamento explícito)."""
@@ -162,6 +172,9 @@ class AppConfig:
             max_session_bytes=get_int("ALEXA_MAX_SESSION_BYTES", 12000),
             max_speech_chars=get_int("ALEXA_MAX_SPEECH_CHARS", 650),
             enable_progressive_response=get_bool("ALEXA_ENABLE_PROGRESSIVE_RESPONSE", False),
+            voice_name=get_str("ALEXA_VOICE_NAME", "Ricardo"),
+            user_name=get_str("ALEXA_USER_NAME", ""),
+            use_alexa_profile_name=get_bool("ALEXA_USE_PROFILE_NAME", True),
             log_level=get_str("LOG_LEVEL", "INFO").upper(),
             system_prompt=get_str("GEMINI_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
         )

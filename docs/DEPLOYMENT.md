@@ -24,16 +24,18 @@ Você tem duas formas de colocar este código na sua conta Amazon. As duas funci
    - **Type of experience:** `Other` > `Custom`
    - **Hosting:** `Alexa-hosted (Python)`
    - **Template:** `Start from Scratch`
-3. Na aba **Build** > **Interaction Model** > **JSON Editor**:
+3. Na aba **Build** > **Permissions**, ative **Customer Given Name** (`alexa::profile:given_name:read`) para que o Gemini cumprimente você pelo primeiro nome (ou use `ALEXA_USER_NAME` como reserva).
+4. Na aba **Build** > **Interaction Model** > **JSON Editor**:
    - Cole o conteúdo completo de [`skill-package/interactionModels/custom/pt-BR.json`](../skill-package/interactionModels/custom/pt-BR.json).
    - Clique em **Save** e depois em **Build Skill**.
-4. Na aba **Code**, replique os arquivos da pasta `lambda/` do repositório:
+5. Na aba **Code**, replique os arquivos da pasta `lambda/` do repositório:
    - Mantenha `lambda/requirements.txt` (`ask-sdk-core>=1.19.0`).
    - Substitua `lambda/lambda_function.py`.
    - Crie a subpasta `src/` dentro de `lambda/` e envie todos os arquivos de `lambda/src/`.
    - Crie `lambda/local_secrets.py` copiando de `lambda/local_secrets.example.py` e coloque sua chave real em `GEMINI_API_KEY`.
-5. Clique em **Save** e depois em **Deploy**.
-6. Vá até a aba **Test** e mude o seletor do topo de `Off` para **Development**.
+6. Clique em **Save** e depois em **Deploy**.
+7. Vá até a aba **Test** e mude o seletor do topo de `Off` para **Development**.
+8. No app **Amazon Alexa** do celular (**Mais > Skills e Jogos > Suas Skills > Dev > Assistente Gemini > Configurações > Gerenciar permissões**), autorize **Nome do cliente**.
 
 ---
 
@@ -66,7 +68,9 @@ ask deploy
    - `GEMINI_FALLBACK_MODEL`: `gemini-3.1-flash-lite`
    - `GEMINI_THINKING_LEVEL`: `low`
    - `GEMINI_ENABLE_GOOGLE_SEARCH`: `true`
-4. No Alexa Developer Console, acesse a aba **Test** da skill e ative o modo **Development**.
+   - `ALEXA_VOICE_NAME`: `Ricardo` (opcional; aceita `Ricardo`, `Camila`, `Vitoria` ou vazio para voz padrão)
+   - `ALEXA_USER_NAME`: seu primeiro nome como reserva caso não libere permissão de perfil (opcional)
+4. No Alexa Developer Console, acesse a aba **Test** da skill e ative o modo **Development**. No app Alexa do celular, autorize **Nome do cliente** nas permissões da skill em **Suas Skills > Dev**.
 
 ---
 
@@ -74,11 +78,11 @@ ask deploy
 
 Fale diretamente para a sua Echo Dot (ela precisa estar vinculada à mesma conta Amazon):
 
-1. *"Alexa, abrir assistente gemini"*
-2. Após ouvir *"Gemini pronto. Pode fazer sua pergunta."*, pergunte: *"Como funciona um motor elétrico?"*
+1. *"Alexa, abrir assistente gemini"* (ou *"Alexa, chama o gemini"* se criou a rotina do [GUIA_ECHO_DOT_5.md](GUIA_ECHO_DOT_5.md)).
+2. Após ouvir *"Opa, a Alexa me chamou, precisa de algo?"* (com seu nome e voz masculina do Ricardo), pergunte: *"Como funciona um motor elétrico?"*
 3. Faça uma pergunta de continuação para testar a memória: *"Me diz quais são as principais partes dele"*
 4. Diga *"repetir"* para ouvir novamente ou *"nova conversa"* para zerar o histórico.
-5. Diga *"parar"* para encerrar.
+5. Diga *"chama ela"*, *"devolve pra ela"*, *"tchau gemini"* ou *"parar"* para encerrar.
 
 ---
 

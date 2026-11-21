@@ -1,0 +1,28 @@
+[project]
+name = "alexa-gemini-assistant"
+version = "1.0.0"
+description = "Skill privada da Alexa (Echo Dot) integrada à API paga do Google Gemini."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.optional-dependencies]
+alexa = [
+  "ask-sdk-core>=1.19.0",
+]
+dev = [
+  "pytest>=8.0.0",
+  "ruff>=0.6.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["lambda"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

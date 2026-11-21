@@ -1,0 +1,199 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "assistente gemini",
+      "intents": [
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.NavigateHomeIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.FallbackIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.RepeatIntent",
+          "samples": []
+        },
+        {
+          "name": "PerguntarIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "ei {pergunta}",
+            "fala {pergunta}",
+            "me diz {pergunta}",
+            "me explica {pergunta}",
+            "me fala {pergunta}",
+            "pergunta {pergunta}",
+            "quero saber {pergunta}",
+            "responde {pergunta}",
+            "pesquisa {pergunta}"
+          ]
+        },
+        {
+          "name": "ComoIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "como {pergunta}"
+          ]
+        },
+        {
+          "name": "OQueIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "o que {pergunta}"
+          ]
+        },
+        {
+          "name": "PorQueIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "por que {pergunta}"
+          ]
+        },
+        {
+          "name": "QuemIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quem {pergunta}"
+          ]
+        },
+        {
+          "name": "QualIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "qual {pergunta}"
+          ]
+        },
+        {
+          "name": "QuaisIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quais {pergunta}"
+          ]
+        },
+        {
+          "name": "QuantoIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quanto {pergunta}"
+          ]
+        },
+        {
+          "name": "QuandoIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "quando {pergunta}"
+          ]
+        },
+        {
+          "name": "OndeIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "onde {pergunta}"
+          ]
+        },
+        {
+          "name": "TraduzirIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "traduz {pergunta}",
+            "traduza {pergunta}"
+          ]
+        },
+        {
+          "name": "ResumirIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "resume {pergunta}",
+            "resuma {pergunta}"
+          ]
+        },
+        {
+          "name": "LimparContextoIntent",
+          "samples": [
+            "nova conversa",
+            "limpar conversa",
+            "esquecer conversa",
+            "recomeçar conversa",
+            "limpar histórico",
+            "começar do zero"
+          ]
+        }
+      ],
+      "types": []
+    }
+  }
+}

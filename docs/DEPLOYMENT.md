@@ -1,0 +1,93 @@
+# Guia de Deploy (Echo Dot 5ª Geração)
+
+Você tem duas formas de colocar este código na sua conta Amazon. As duas funcionam na Echo Dot 5ª geração em modo privado (**Development**), sem publicar na loja da Alexa.
+
+- **Opção A (Alexa-Hosted Python):** mais rápida pelo navegador, sem precisar criar conta na AWS. Como o painel Alexa-Hosted não exibe variáveis de ambiente de Lambda na interface web, a chave vai no arquivo privado `lambda/local_secrets.py` (ignorado pelo Git).
+- **Opção B (AWS Lambda + ASK CLI v2):** recomendada para chaves API pagas, porque permite guardar `GEMINI_API_KEY` em variáveis de ambiente criptografadas da AWS Lambda ou no Secrets Manager e fazer deploy com um comando.
+
+---
+
+## Pré-requisito: Gerar a chave API paga no Google AI Studio
+
+1. Acesse [aistudio.google.com](https://aistudio.google.com/) com sua conta Google.
+2. Vincule uma conta de faturamento do Google Cloud ao projeto para ativar o **Paid Tier** (necessário para cotas maiores e Google Search Grounding via API).
+3. Clique em **Get API key** > **Create API key**, copie a chave gerada e configure alertas de orçamento (veja [docs/SECURITY.md](SECURITY.md)).
+
+---
+
+## Opção A: Deploy manual no Alexa-Hosted (Python)
+
+1. Acesse o [Alexa Developer Console](https://developer.amazon.com/alexa/console/ask) com a **mesma conta Amazon** logada na sua Echo Dot.
+2. Clique em **Create Skill**:
+   - **Name:** `Assistente Gemini`
+   - **Primary locale:** `Portuguese (BR)`
+   - **Type of experience:** `Other` > `Custom`
+   - **Hosting:** `Alexa-hosted (Python)`
+   - **Template:** `Start from Scratch`
+3. Na aba **Build** > **Interaction Model** > **JSON Editor**:
+   - Cole o conteúdo completo de [`skill-package/interactionModels/custom/pt-BR.json`](../skill-package/interactionModels/custom/pt-BR.json).
+   - Clique em **Save** e depois em **Build Skill**.
+4. Na aba **Code**, replique os arquivos da pasta `lambda/` do repositório:
+   - Mantenha `lambda/requirements.txt` (`ask-sdk-core>=1.19.0`).
+   - Substitua `lambda/lambda_function.py`.
+   - Crie a subpasta `src/` dentro de `lambda/` e envie todos os arquivos de `lambda/src/`.
+   - Crie `lambda/local_secrets.py` copiando de `lambda/local_secrets.example.py` e coloque sua chave real em `GEMINI_API_KEY`.
+5. Clique em **Save** e depois em **Deploy**.
+6. Vá até a aba **Test** e mude o seletor do topo de `Off` para **Development**.
+
+---
+
+## Opção B: Deploy com AWS Lambda + ASK CLI v2 (Recomendado)
+
+### 1. Instalar pré-requisitos
+- Node.js 20+ e ASK CLI (`npm install -g ask-cli`).
+- AWS CLI configurada com perfil padrão (`aws configure`).
+
+### 2. Autenticar e implantar a skill
+Na raiz do repositório:
+
+```powershell
+# Vincular o ASK CLI à sua conta Amazon Developer
+ask configure
+
+# Validar o pacote antes de enviar
+python scripts/validate_skill.py
+
+# Criar e implantar a skill + função AWS Lambda (us-east-1)
+ask deploy
+```
+
+### 3. Configurar variáveis de ambiente na AWS Lambda
+1. Abra o console da **AWS Lambda** na região `us-east-1` e selecione a função criada pelo `ask deploy`.
+2. Ajuste **Configuration** > **General configuration** > **Timeout** para **10 seconds** (o padrão de 3s derruba chamadas antes do limite da Alexa).
+3. Em **Configuration** > **Environment variables**, adicione ao menos:
+   - `GEMINI_API_KEY`: sua chave paga do Google AI Studio.
+   - `GEMINI_MODEL`: `gemini-3.8-flash`
+   - `GEMINI_FALLBACK_MODEL`: `gemini-3.1-flash-lite`
+   - `GEMINI_THINKING_LEVEL`: `low`
+   - `GEMINI_ENABLE_GOOGLE_SEARCH`: `true`
+4. No Alexa Developer Console, acesse a aba **Test** da skill e ative o modo **Development**.
+
+---
+
+## Testando na Echo Dot
+
+Fale diretamente para a sua Echo Dot (ela precisa estar vinculada à mesma conta Amazon):
+
+1. *"Alexa, abrir assistente gemini"*
+2. Após ouvir *"Gemini pronto. Pode fazer sua pergunta."*, pergunte: *"Como funciona um motor elétrico?"*
+3. Faça uma pergunta de continuação para testar a memória: *"Me diz quais são as principais partes dele"*
+4. Diga *"repetir"* para ouvir novamente ou *"nova conversa"* para zerar o histórico.
+5. Diga *"parar"* para encerrar.
+
+---
+
+## Solução de Problemas
+
+| Sintoma na Echo Dot | Causa provável | Como resolver |
+| :--- | :--- | :--- |
+| Alexa diz *"A chave da API do Gemini ainda não foi configurada"* | `GEMINI_API_KEY` ausente ou ainda com o texto de exemplo. | Configure a variável de ambiente na Lambda ou `lambda/local_secrets.py` e faça deploy novamente. |
+| Alexa diz *"Houve um problema com a resposta da skill"* antes de responder | Timeout da AWS Lambda ainda está em 3 segundos. | Aumente o Timeout da Lambda para `10 seconds` na AWS ou reduza `GEMINI_TOTAL_BUDGET_SEC`. |
+| Alexa responde *"A chave da API foi recusada"* | Chave revogada, faturamento desativado ou restrição de API incorreta. | Verifique no Google AI Studio se a chave tem acesso à **Generative Language API**. |
+| Erro HTTP 400 nos logs do CloudWatch ao mudar modelo | `GEMINI_THINKING_LEVEL=minimal` usado em modelo `3.8-flash` ou `4-*`. | Troque `GEMINI_THINKING_LEVEL` para `low` (ou vazio para desativar). |
+| Alexa entende o comando como busca nativa dela mesma | Você não abriu a skill antes ou usou outra palavra de invocação. | Comece com *"Alexa, abrir assistente gemini"* ou confira `invocationName` em `pt-BR.json`. |

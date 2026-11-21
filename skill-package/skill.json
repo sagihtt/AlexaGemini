@@ -1,0 +1,43 @@
+{
+  "manifest": {
+    "publishingInformation": {
+      "locales": {
+        "pt-BR": {
+          "summary": "Assistente pessoal privado com Google Gemini via API.",
+          "examplePhrases": [
+            "Alexa, abrir assistente gemini",
+            "Alexa, pergunte ao assistente gemini como funciona um motor elétrico",
+            "Alexa, peça ao assistente gemini para resumir a história do Brasil"
+          ],
+          "keywords": [
+            "gemini",
+            "assistente",
+            "inteligencia artificial",
+            "perguntas"
+          ],
+          "name": "Assistente Gemini",
+          "description": "Skill privada para uso pessoal na Echo Dot integrada à API paga do Google Gemini com busca em tempo real e memória de sessão."
+        }
+      },
+      "isAvailableWorldwide": false,
+      "testingInstructions": "Skill privada mantida exclusivamente em modo Development para uso pessoal na mesma conta Amazon.",
+      "category": "KNOWLEDGE_AND_TRIVIA",
+      "distributionCountries": [
+        "BR"
+      ]
+    },
+    "apis": {
+      "custom": {
+        "interfaces": []
+      }
+    },
+    "manifestVersion": "1.0",
+    "privacyAndCompliance": {
+      "allowsPurchases": false,
+      "usesPersonalInfo": false,
+      "isChildDirected": false,
+      "isExportCompliant": true,
+      "containsAds": false
+    }
+  }
+}

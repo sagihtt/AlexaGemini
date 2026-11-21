@@ -1,0 +1,109 @@
+"""Testes integrados da camada de aplicação AssistantService."""
+
+from __future__ import annotations
+
+import unittest
+from typing import Any
+
+import tests  # noqa: F401
+from src.assistant_service import AssistantService
+from src.config import AppConfig
+from src.conversation import ConversationManager
+from src.exceptions import (
+    GeminiAuthError,
+    GeminiBlockedError,
+    GeminiRateLimitError,
+    GeminiServiceError,
+    GeminiTimeoutError,
+)
+from src.models import GeminiResponse, GroundingSource
+
+
+class StubGeminiClient:
+    def __init__(self, outcome: GeminiResponse | Exception) -> None:
+        self.outcome = outcome
+        self.calls: list[tuple[str, list[Any]]] = []
+
+    def generate_reply(self, user_text: str, history: list[Any]) -> GeminiResponse:
+        self.calls.append((user_text, list(history)))
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+def _service_with(outcome: GeminiResponse | Exception) -> tuple[AssistantService, StubGeminiClient]:
+    cfg = AppConfig(api_key="AIzaTestKey12345678901234567890")
+    stub = StubGeminiClient(outcome)
+    service = AssistantService(
+        config=cfg,
+        gemini_client=stub,  # type: ignore[arg-type]
+        conversation=ConversationManager(max_turns=6, max_session_bytes=12000),
+    )
+    return service, stub
+
+
+class AssistantServiceTest(unittest.TestCase):
+    def test_query_updates_history_and_supports_repeat_and_clear(self) -> None:
+        response = GeminiResponse(
+            text="**Brasília** é a capital do Brasil.",
+            model_used="gemini-3.8-flash",
+            latency_ms=420,
+            sources=(GroundingSource(title="IBGE", uri="https://ibge.gov.br"),),
+        )
+        service, stub = _service_with(response)
+        session: dict[str, Any] = {}
+
+        first = service.handle_query("QualIntent", "a capital do Brasil", session)
+        self.assertEqual(first.speech, "Brasília é a capital do Brasil.")
+        self.assertIn("IBGE (https://ibge.gov.br)", first.card_content)
+        self.assertEqual(stub.calls[0][0], "Qual a capital do Brasil")
+        self.assertFalse(first.should_end_session)
+
+        repeated = service.handle_repeat(session)
+        self.assertEqual(repeated.speech, first.speech)
+        self.assertEqual(repeated.card_content, first.card_content)
+
+        service.handle_query("PerguntarIntent", "e qual a população dela", session)
+        self.assertEqual(len(stub.calls[1][1]), 2)
+
+        cleared = service.handle_clear_history(session)
+        self.assertIn("conversa nova", cleared.speech)
+        self.assertEqual(service.handle_repeat(session).speech, "Ainda não respondi nada nesta conversa. Pode fazer uma pergunta.")
+
+    def test_empty_slot_asks_user_to_repeat_without_calling_api(self) -> None:
+        response = GeminiResponse(text="Ok", model_used="gemini-3.8-flash", latency_ms=100)
+        service, stub = _service_with(response)
+        reply = service.handle_query("ComoIntent", "   ", {})
+        self.assertEqual(len(stub.calls), 0)
+        self.assertIn("Não entendi", reply.speech)
+
+    def test_error_mapping_returns_friendly_speech_and_keeps_history_clean(self) -> None:
+        error_cases = [
+            (GeminiAuthError("bad key"), "recusada"),
+            (GeminiRateLimitError("429"), "limite temporário"),
+            (GeminiTimeoutError("timeout"), "demorou mais"),
+            (GeminiBlockedError("safety"), "políticas de segurança"),
+            (GeminiServiceError("500", retryable=True), "Não consegui falar com o Gemini"),
+        ]
+        for exc, expected_fragment in error_cases:
+            with self.subTest(exc=type(exc).__name__):
+                service, _ = _service_with(exc)
+                session: dict[str, Any] = {}
+                reply = service.handle_query("PerguntarIntent", "teste", session)
+                self.assertIn(expected_fragment, reply.speech)
+                self.assertEqual(session, {})
+                self.assertFalse(reply.should_end_session)
+
+    def test_launch_help_fallback_and_stop(self) -> None:
+        service, _ = _service_with(
+            GeminiResponse(text="Ok", model_used="gemini-3.8-flash", latency_ms=100)
+        )
+        self.assertIn("Gemini pronto", service.handle_launch().speech)
+        self.assertIn("como", service.handle_help().speech)
+        self.assertIn("Não captei", service.handle_fallback().speech)
+        stop_reply = service.handle_stop()
+        self.assertTrue(stop_reply.should_end_session)
+
+
+if __name__ == "__main__":
+    unittest.main()

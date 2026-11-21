@@ -1,0 +1,72 @@
+"""Testes de sanitização de texto para fala TTS/SSML e cartões Alexa."""
+
+from __future__ import annotations
+
+import unittest
+
+import tests  # noqa: F401
+from src.models import GroundingSource
+from src.speech_formatter import (
+    format_for_alexa_speech,
+    format_for_card,
+    strip_markdown,
+    truncate_smart,
+)
+
+
+class SpeechFormatterTest(unittest.TestCase):
+    def test_strip_markdown_removes_formatting_links_and_emojis(self) -> None:
+        raw = (
+            "## Resumo 🚀\n"
+            "> Nota importante\n"
+            "- **Item 1:** Veja [este guia](https://example.com) e visite https://google.com.\n"
+            "1. Use `python3` no terminal.\n"
+            "```python\nprint('oi')\n```"
+        )
+        cleaned = strip_markdown(raw)
+        self.assertNotIn("##", cleaned)
+        self.assertNotIn("> ", cleaned)
+        self.assertNotIn("**", cleaned)
+        self.assertNotIn("🚀", cleaned)
+        self.assertNotIn("https://", cleaned)
+        self.assertNotIn("`", cleaned)
+        self.assertIn("Nota importante", cleaned)
+        self.assertIn("Item 1: Veja este guia", cleaned)
+        self.assertIn("Use python3 no terminal.", cleaned)
+
+    def test_truncate_smart_prefers_sentence_boundary(self) -> None:
+        text = "Primeira frase completa. Segunda frase também cabe aqui. Terceira frase passa do limite."
+        truncated = truncate_smart(text, max_chars=58)
+        self.assertEqual(truncated, "Primeira frase completa. Segunda frase também cabe aqui.")
+
+    def test_truncate_smart_falls_back_to_word_boundary(self) -> None:
+        text = "uma sequência muito longa de palavras contínuas sem nenhuma pontuação no meio do texto"
+        truncated = truncate_smart(text, max_chars=40)
+        self.assertLessEqual(len(truncated), 40)
+        self.assertTrue(truncated.endswith("."))
+        self.assertFalse(truncated.endswith(" ."))
+
+    def test_format_for_alexa_speech_escapes_xml_characters(self) -> None:
+        speech = format_for_alexa_speech("A empresa A & B vende valores < 10 e > 2.")
+        self.assertIn("&amp;", speech)
+        self.assertIn("&lt;", speech)
+        self.assertIn("&gt;", speech)
+
+    def test_format_for_card_deduplicates_sources_and_limits_to_three(self) -> None:
+        sources = [
+            GroundingSource(title="Fonte 1", uri="https://a.example"),
+            GroundingSource(title="Fonte 1 duplicada", uri="https://a.example"),
+            GroundingSource(title="Fonte 2", uri="https://b.example"),
+            GroundingSource(title="Fonte 3", uri="https://c.example"),
+            GroundingSource(title="Fonte 4", uri="https://d.example"),
+        ]
+        card = format_for_card("Texto **limpo**.\n\nSegundo parágrafo.", sources=sources)
+        self.assertIn("Texto limpo.", card)
+        self.assertIn("Fontes:", card)
+        self.assertIn("Fonte 1 (https://a.example)", card)
+        self.assertIn("Fonte 3 (https://c.example)", card)
+        self.assertNotIn("Fonte 4", card)
+
+
+if __name__ == "__main__":
+    unittest.main()

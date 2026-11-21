@@ -39,12 +39,38 @@
             "ei {pergunta}",
             "fala {pergunta}",
             "me diz {pergunta}",
-            "me explica {pergunta}",
             "me fala {pergunta}",
             "pergunta {pergunta}",
             "quero saber {pergunta}",
-            "responde {pergunta}",
-            "pesquisa {pergunta}"
+            "responde {pergunta}"
+          ]
+        },
+        {
+          "name": "ExplicarIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "me explica {pergunta}",
+            "explica {pergunta}",
+            "explique {pergunta}"
+          ]
+        },
+        {
+          "name": "PesquisarIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "pesquisa {pergunta}",
+            "pesquise {pergunta}",
+            "busca {pergunta}"
           ]
         },
         {

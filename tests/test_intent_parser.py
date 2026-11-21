@@ -23,6 +23,8 @@ class IntentParserTest(unittest.TestCase):
             "OndeIntent": "Onde fica Curitiba",
             "TraduzirIntent": "Traduza bom dia para inglês",
             "ResumirIntent": "Resuma a Revolução Industrial",
+            "ExplicarIntent": "Explique a teoria da relatividade",
+            "PesquisarIntent": "Pesquise a cotação do dólar hoje",
         }
         self.assertEqual(set(expected), set(INTENT_PREFIXES))
 
@@ -39,6 +41,8 @@ class IntentParserTest(unittest.TestCase):
             "OndeIntent": "fica Curitiba",
             "TraduzirIntent": "bom dia para inglês",
             "ResumirIntent": "a Revolução Industrial",
+            "ExplicarIntent": "a teoria da relatividade",
+            "PesquisarIntent": "a cotação do dólar hoje",
         }
         for intent_name, slot_value in samples.items():
             with self.subTest(intent=intent_name):
@@ -51,7 +55,9 @@ class IntentParserTest(unittest.TestCase):
         self.assertEqual(build_user_prompt("ComoIntent", "como fazer café"), "Como fazer café")
         self.assertEqual(build_user_prompt("OQueIntent", "o que é RNA"), "O que é RNA")
 
-    def test_handles_empty_missing_and_non_query_intents(self) -> None:
+    def test_rejects_single_word_prefix_and_empty_or_non_query_intents(self) -> None:
+        self.assertIsNone(build_user_prompt("ComoIntent", "como"))
+        self.assertIsNone(build_user_prompt("OQueIntent", "o que"))
         self.assertFalse(is_query_intent("AMAZON.StopIntent"))
         self.assertIsNone(build_user_prompt("AMAZON.StopIntent", "qualquer coisa"))
         self.assertIsNone(build_user_prompt("ComoIntent", None))

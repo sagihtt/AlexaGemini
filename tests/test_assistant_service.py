@@ -27,10 +27,24 @@ def _pick_first(options: Any) -> Any:
 class StubGeminiClient:
     def __init__(self, outcome: GeminiResponse | Exception) -> None:
         self.outcome = outcome
-        self.calls: list[tuple[str, list[Any]]] = []
+        self.calls: list[dict[str, Any]] = []
 
-    def generate_reply(self, user_text: str, history: list[Any]) -> GeminiResponse:
-        self.calls.append((user_text, list(history)))
+    def generate_reply(
+        self,
+        user_text: str,
+        history: list[Any],
+        *,
+        speaker_name: str | None = None,
+        request_started_at: float | None = None,
+    ) -> GeminiResponse:
+        self.calls.append(
+            {
+                "user_text": user_text,
+                "history": list(history),
+                "speaker_name": speaker_name,
+                "request_started_at": request_started_at,
+            }
+        )
         if isinstance(self.outcome, Exception):
             raise self.outcome
         return self.outcome
@@ -84,7 +98,7 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo, Thiago?")
         self.assertIn('<voice name="Ricardo">', reply.reprompt or "")
 
-    def test_query_updates_history_uses_ssml_once_on_repeat_and_preserves_account_name_on_clear(self) -> None:
+    def test_query_updates_history_forwards_speaker_and_preserves_account_name_on_clear(self) -> None:
         response = GeminiResponse(
             text="**Brasília** é a capital do Brasil.",
             model_used="gemini-4-hydrogen",
@@ -95,14 +109,22 @@ class AssistantServiceTest(unittest.TestCase):
         speaker = SpeakerIdentity(display_name="Thiago")
         session: dict[str, Any] = {ACCOUNT_NAME_SESSION_KEY: "Thiago"}
 
-        first = service.handle_query("QualIntent", "a capital do Brasil", session, speaker=speaker)
+        first = service.handle_query(
+            "QualIntent",
+            "a capital do Brasil",
+            session,
+            speaker=speaker,
+            request_started_at=123.4,
+        )
         self.assertEqual(
             first.speech,
             '<voice name="Ricardo">Brasília é a capital do Brasil.</voice>',
         )
         self.assertIn("IBGE (https://ibge.gov.br)", first.card_content)
         self.assertNotIn("<voice", first.card_content)
-        self.assertEqual(stub.calls[0][0], "Qual a capital do Brasil")
+        self.assertEqual(stub.calls[0]["user_text"], "Qual a capital do Brasil")
+        self.assertEqual(stub.calls[0]["speaker_name"], "Thiago")
+        self.assertEqual(stub.calls[0]["request_started_at"], 123.4)
         self.assertFalse(first.should_end_session)
 
         repeated = service.handle_repeat(session, speaker=speaker)
@@ -111,7 +133,7 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertEqual(repeated.card_content, first.card_content)
 
         service.handle_query("PerguntarIntent", "e qual a população dela", session, speaker=speaker)
-        self.assertEqual(len(stub.calls[1][1]), 2)
+        self.assertEqual(len(stub.calls[1]["history"]), 2)
 
         cleared = service.handle_clear_history(session, speaker=speaker)
         self.assertIn("Thiago", cleared.speech)
@@ -121,12 +143,17 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertIn("Ainda nem comecei", empty_repeat.speech)
         self.assertIn("Thiago", empty_repeat.speech)
 
-    def test_empty_slot_asks_user_to_repeat_without_calling_api(self) -> None:
+    def test_empty_slot_personalizes_prompt_without_calling_api(self) -> None:
         response = GeminiResponse(text="Ok", model_used="gemini-4-hydrogen", latency_ms=100)
         service, stub = _service_with(response)
-        reply = service.handle_query("ComoIntent", "   ", {})
+        reply = service.handle_query(
+            "ComoIntent",
+            "   ",
+            {},
+            speaker=SpeakerIdentity(display_name="Thiago"),
+        )
         self.assertEqual(len(stub.calls), 0)
-        self.assertIn("Não peguei", reply.speech)
+        self.assertIn("Não peguei sua pergunta direito, Thiago", reply.speech)
 
     def test_error_mapping_returns_friendly_speech_and_keeps_history_clean(self) -> None:
         error_cases = [
@@ -136,15 +163,18 @@ class AssistantServiceTest(unittest.TestCase):
             (GeminiBlockedError("safety"), "regras de segurança"),
             (GeminiServiceError("500", retryable=True), "travada do meu lado"),
         ]
+        speaker = SpeakerIdentity(display_name="Thiago")
         for exc, expected_fragment in error_cases:
             with self.subTest(exc=type(exc).__name__):
                 service, _ = _service_with(exc)
                 session: dict[str, Any] = {}
-                reply = service.handle_query("PerguntarIntent", "teste", session)
+                reply = service.handle_query("PerguntarIntent", "teste", session, speaker=speaker)
                 self.assertIn(expected_fragment, reply.speech)
                 self.assertIn('<voice name="Ricardo">', reply.speech)
                 self.assertEqual(session, {})
                 self.assertFalse(reply.should_end_session)
+                if isinstance(exc, GeminiTimeoutError):
+                    self.assertIn("Thiago", reply.speech)
 
     def test_handoff_help_fallback_and_stop(self) -> None:
         service, _ = _service_with(

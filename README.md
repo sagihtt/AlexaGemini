@@ -73,6 +73,7 @@ repo-alexa/
 │   └── validate_skill.py
 └── tests/
     ├── __init__.py
+    ├── test_adapters_and_scripts.py
     ├── test_assistant_service.py
     ├── test_config.py
     ├── test_conversation.py

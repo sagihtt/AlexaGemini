@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from ask_sdk_core.api_client import DefaultApiClient
 from ask_sdk_core.dispatch_components import AbstractExceptionHandler, AbstractRequestHandler
@@ -71,6 +72,7 @@ class AskGeminiIntentHandler(AbstractRequestHandler):
         )
 
     def handle(self, handler_input: HandlerInput) -> Response:
+        started_at = time.monotonic()
         if self._config.enable_progressive_response:
             send_progressive_response(handler_input, voice_name=self._config.voice_name)
 
@@ -86,6 +88,7 @@ class AskGeminiIntentHandler(AbstractRequestHandler):
             raw_value,
             session_attrs,
             speaker=speaker,
+            request_started_at=started_at,
         )
         return _render_reply(handler_input, reply)
 

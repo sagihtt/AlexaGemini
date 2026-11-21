@@ -17,6 +17,8 @@ INTENT_PREFIXES: dict[str, str] = {
     "OndeIntent": "Onde ",
     "TraduzirIntent": "Traduza ",
     "ResumirIntent": "Resuma ",
+    "ExplicarIntent": "Explique ",
+    "PesquisarIntent": "Pesquise ",
 }
 
 _WHITESPACE_RE = re.compile(r"\s+")
@@ -28,7 +30,7 @@ def is_query_intent(intent_name: str) -> bool:
 
 
 def build_user_prompt(intent_name: str, raw_slot_value: str | None) -> str | None:
-    """Reconstrói a pergunta completa evitando duplicação de prefixo interrogativo."""
+    """Reconstrói a pergunta completa evitando duplicação ou palavra isolada."""
     if not is_query_intent(intent_name) or raw_slot_value is None:
         return None
 
@@ -42,7 +44,9 @@ def build_user_prompt(intent_name: str, raw_slot_value: str | None) -> str | Non
 
     normalized_prefix = prefix.strip().lower()
     lowered = cleaned.lower()
-    if lowered == normalized_prefix or lowered.startswith(f"{normalized_prefix} "):
+    if lowered == normalized_prefix:
+        return None
+    if lowered.startswith(f"{normalized_prefix} "):
         return cleaned[0].upper() + cleaned[1:]
 
     return f"{prefix}{cleaned}"

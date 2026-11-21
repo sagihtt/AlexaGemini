@@ -28,6 +28,31 @@ _HORIZONTAL_SPACE_RE = re.compile(r"[ \t]+")
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 _ALL_WHITESPACE_RE = re.compile(r"\s+")
 
+_ABBREVIATIONS = frozenset(
+    {
+        "dr",
+        "dra",
+        "sr",
+        "sra",
+        "srta",
+        "prof",
+        "profa",
+        "av",
+        "etc",
+        "ex",
+        "obs",
+        "pag",
+        "pág",
+        "num",
+        "núm",
+        "tel",
+        "min",
+        "seg",
+        "aprox",
+        "r$",
+    }
+)
+
 
 def _clean_markdown_text(text: str, *, preserve_newlines: bool) -> str:
     cleaned = _MD_LINK_RE.sub(r"\1", text)
@@ -52,25 +77,55 @@ def strip_markdown(text: str) -> str:
     return _clean_markdown_text(text, preserve_newlines=False)
 
 
+def _is_sentence_boundary(text: str, index: int) -> bool:
+    """Verifica se o caractere em `index` encerra uma frase real (não número ou abreviação)."""
+    ch = text[index]
+    if ch not in ".!?":
+        return False
+
+    if index + 1 < len(text) and not text[index + 1].isspace():
+        return False
+
+    if ch == ".":
+        start = index - 1
+        while start >= 0 and not text[start].isspace():
+            start -= 1
+        prev_token = text[start + 1 : index].lstrip("([{\"'")
+        if not prev_token:
+            return False
+        if prev_token.lower() in _ABBREVIATIONS:
+            return False
+        if len(prev_token) == 1 and prev_token.isupper():
+            return False
+
+    return True
+
+
 def truncate_smart(text: str, max_chars: int) -> str:
-    """Corta o texto preferindo fim de frase ou fronteira de palavra."""
+    """Corta o texto preferindo fim de frase real ou fronteira de palavra."""
     normalized = _ALL_WHITESPACE_RE.sub(" ", text).strip()
     if max_chars <= 0 or len(normalized) <= max_chars:
         return normalized
 
-    window = normalized[:max_chars]
-    last_sentence = max(window.rfind("."), window.rfind("!"), window.rfind("?"))
-    if last_sentence >= int(max_chars * 0.4):
-        return window[: last_sentence + 1].strip()
+    min_sentence_idx = int(max_chars * 0.4)
+    upper_idx = min(max_chars - 1, len(normalized) - 1)
+    for idx in range(upper_idx, min_sentence_idx - 1, -1):
+        if _is_sentence_boundary(normalized, idx):
+            return normalized[: idx + 1].strip()
 
     budget = max(1, max_chars - 1)
     cut_window = normalized[:budget]
+    if budget < len(normalized) and normalized[budget].isspace():
+        word_cut = cut_window.rstrip(" ,;:-.")
+        if word_cut:
+            return f"{word_cut}."
+
     if " " in cut_window:
-        word_cut = cut_window.rsplit(" ", 1)[0].rstrip(" ,;:-")
+        word_cut = cut_window.rsplit(" ", 1)[0].rstrip(" ,;:-.")
         if len(word_cut) >= int(max_chars * 0.2):
             return f"{word_cut}."
 
-    return f"{cut_window.rstrip(' ,;:-')}."
+    return f"{cut_window.rstrip(' ,;:-.')}."
 
 
 def wrap_ssml_voice(escaped_text: str, voice_name: str = "") -> str:
@@ -80,6 +135,16 @@ def wrap_ssml_voice(escaped_text: str, voice_name: str = "") -> str:
     if escaped_text.startswith("<voice ") and escaped_text.endswith("</voice>"):
         return escaped_text
     return f'<voice name="{voice_name}">{escaped_text}</voice>'
+
+
+def wrap_ssml_speak(ssml_body: str) -> str:
+    """Envolve o conteúdo SSML na tag raiz <speak> de forma idempotente."""
+    cleaned = ssml_body.strip()
+    if not cleaned:
+        return ""
+    if cleaned.startswith("<speak>") and cleaned.endswith("</speak>"):
+        return cleaned
+    return f"<speak>{cleaned}</speak>"
 
 
 def format_plain_for_speech(text: str, voice_name: str = "") -> str:
@@ -100,7 +165,8 @@ def render_personalized_ssml(
     person_id = sanitize_person_id(speaker.person_id) if speaker else None
     if person_id:
         name_tag = f'<alexa:name type="first" personId="{person_id}"/>'
-        segments = [escape(part) for part in message.named_template.split("{name}")]
+        normalized_template = _ALL_WHITESPACE_RE.sub(" ", message.named_template).strip()
+        segments = [escape(part) for part in normalized_template.split("{name}")]
         return wrap_ssml_voice(name_tag.join(segments), voice_name=voice_name)
 
     display_name = sanitize_user_name(speaker.display_name) if speaker else None
@@ -120,8 +186,8 @@ def render_personalized_card(
     """Renderiza texto simples para SimpleCard sem tags SSML nem <alexa:name>."""
     display_name = sanitize_user_name(speaker.display_name) if speaker else None
     if display_name:
-        return message.named_template.format(name=display_name)
-    return message.generic_text
+        return _ALL_WHITESPACE_RE.sub(" ", message.named_template.format(name=display_name)).strip()
+    return _ALL_WHITESPACE_RE.sub(" ", message.generic_text).strip()
 
 
 def format_for_alexa_speech(text: str, max_chars: int = 650, voice_name: str = "") -> str:

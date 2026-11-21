@@ -15,6 +15,7 @@ from src.speech_formatter import (
     render_personalized_ssml,
     strip_markdown,
     truncate_smart,
+    wrap_ssml_speak,
     wrap_ssml_voice,
 )
 
@@ -44,6 +45,18 @@ class SpeechFormatterTest(unittest.TestCase):
         truncated = truncate_smart(text, max_chars=58)
         self.assertEqual(truncated, "Primeira frase completa. Segunda frase também cabe aqui.")
 
+    def test_truncate_smart_does_not_cut_inside_numbers_or_abbreviations(self) -> None:
+        text = (
+            "Primeira frase curta. "
+            "O Dr. Silva informou que o pacote custa R$ 1.450,00 ou US$ 3.14 na versão v1.2 hoje "
+            "e continua com mais detalhes longos depois."
+        )
+        truncated = truncate_smart(text, max_chars=95)
+        self.assertNotEqual(truncated, "Primeira frase curta. O Dr.")
+        self.assertFalse(truncated.endswith("R$ 1."))
+        self.assertIn("R$ 1.450,00", truncated)
+        self.assertTrue(truncated.endswith("."))
+
     def test_truncate_smart_falls_back_to_word_boundary(self) -> None:
         text = "uma sequência muito longa de palavras contínuas sem nenhuma pontuação no meio do texto"
         truncated = truncate_smart(text, max_chars=40)
@@ -57,11 +70,17 @@ class SpeechFormatterTest(unittest.TestCase):
         self.assertIn("&lt;", speech)
         self.assertIn("&gt;", speech)
 
-    def test_wrap_ssml_voice_is_idempotent_and_escapes_before_wrapping(self) -> None:
+    def test_wrap_ssml_voice_and_speak_are_idempotent(self) -> None:
         wrapped = format_for_alexa_speech("A & B > C", voice_name="Ricardo")
         self.assertEqual(wrapped, '<voice name="Ricardo">A &amp; B &gt; C</voice>')
         self.assertEqual(wrap_ssml_voice(wrapped, "Ricardo"), wrapped)
         self.assertEqual(wrap_ssml_voice("Texto puro", ""), "Texto puro")
+
+        with_speak = wrap_ssml_speak(wrapped)
+        self.assertEqual(with_speak, '<speak><voice name="Ricardo">A &amp; B &gt; C</voice></speak>')
+        self.assertEqual(wrap_ssml_speak(with_speak), with_speak)
+        self.assertEqual(wrap_ssml_speak("   "), "")
+
         self.assertEqual(
             format_plain_for_speech("Oi <Thiago> & Alexa", voice_name="Ricardo"),
             '<voice name="Ricardo">Oi &lt;Thiago&gt; &amp; Alexa</voice>',

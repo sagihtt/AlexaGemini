@@ -12,28 +12,35 @@ LAST_SPEECH_KEY = "last_speech"
 LAST_CARD_KEY = "last_card"
 
 
-def _serialized_size_bytes(turns: list[Turn]) -> int:
-    payload = [turn.to_session_dict() for turn in turns]
-    return len(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
+def _serialized_size_bytes(obj: Any) -> int:
+    return len(json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
 
 def _fit_single_pair_to_budget(user_text: str, model_text: str, max_bytes: int) -> list[Turn]:
-    """Reduz um único par de turnos caso exceda o limite de bytes da sessão."""
-    max_chars_each = max(32, (max_bytes - 128) // 4)
+    """Reduz um único par de turnos caso exceda o limite de bytes disponível."""
+    if max_bytes < 96:
+        return []
+    max_chars_each = max(16, (max_bytes - 96) // 4)
     turns = [
         Turn(role="user", text=user_text[:max_chars_each]),
         Turn(role="model", text=model_text[:max_chars_each]),
     ]
-    while _serialized_size_bytes(turns) > max_bytes and len(turns[1].text) > 16:
+    while _serialized_size_bytes([t.to_session_dict() for t in turns]) > max_bytes and len(
+        turns[1].text
+    ) > 16:
         turns = [
             Turn(role="user", text=turns[0].text[: max(16, len(turns[0].text) // 2)]),
             Turn(role="model", text=turns[1].text[: max(16, len(turns[1].text) // 2)]),
         ]
-    return turns if _serialized_size_bytes(turns) <= max_bytes else []
+    return (
+        turns
+        if _serialized_size_bytes([t.to_session_dict() for t in turns]) <= max_bytes
+        else []
+    )
 
 
 class ConversationManager:
-    """Mantém janela deslizante de turnos respeitando o teto de bytes da Alexa."""
+    """Mantém janela deslizante de turnos respeitando o teto total de bytes da sessão."""
 
     def __init__(self, max_turns: int = 6, max_session_bytes: int = 12000) -> None:
         self._max_turns = max(0, max_turns)
@@ -52,13 +59,42 @@ class ConversationManager:
                 turns.append(parsed)
         return turns
 
+    def _enforce_total_session_budget(self, session_attributes: dict[str, Any]) -> list[Turn]:
+        """Poda histórico e cartão caso o dicionário completo da sessão exceda o orçamento."""
+        turns = self.get_history(session_attributes)
+        if turns and turns[0].role != "user":
+            turns = turns[1:]
+            session_attributes[HISTORY_KEY] = [t.to_session_dict() for t in turns]
+
+        while len(turns) > 2 and _serialized_size_bytes(session_attributes) > self._max_session_bytes:
+            turns = turns[2:]
+            session_attributes[HISTORY_KEY] = [t.to_session_dict() for t in turns]
+
+        if turns and _serialized_size_bytes(session_attributes) > self._max_session_bytes:
+            without_history = {k: v for k, v in session_attributes.items() if k != HISTORY_KEY}
+            available_for_history = self._max_session_bytes - _serialized_size_bytes(without_history) - 32
+            turns = _fit_single_pair_to_budget(
+                turns[-2].text if len(turns) >= 2 else turns[0].text,
+                turns[-1].text,
+                available_for_history,
+            )
+            session_attributes[HISTORY_KEY] = [t.to_session_dict() for t in turns]
+
+        card = session_attributes.get(LAST_CARD_KEY)
+        if isinstance(card, str) and _serialized_size_bytes(session_attributes) > self._max_session_bytes:
+            while len(card) > 32 and _serialized_size_bytes(session_attributes) > self._max_session_bytes:
+                card = card[: max(32, len(card) // 2)]
+                session_attributes[LAST_CARD_KEY] = card
+
+        return turns
+
     def append_exchange(
         self,
         session_attributes: dict[str, Any],
         user_text: str,
         model_text: str,
     ) -> list[Turn]:
-        """Registra um par pergunta/resposta e aplica corte por turnos e bytes."""
+        """Registra um par pergunta/resposta e aplica corte por turnos e bytes totais."""
         if self._max_turns == 0:
             session_attributes[HISTORY_KEY] = []
             return []
@@ -78,18 +114,8 @@ class ConversationManager:
         if turns and turns[0].role != "user":
             turns = turns[1:]
 
-        while len(turns) > 2 and _serialized_size_bytes(turns) > self._max_session_bytes:
-            turns = turns[2:]
-
-        if turns and _serialized_size_bytes(turns) > self._max_session_bytes:
-            turns = _fit_single_pair_to_budget(
-                turns[-2].text if len(turns) >= 2 else cleaned_user,
-                turns[-1].text,
-                self._max_session_bytes,
-            )
-
         session_attributes[HISTORY_KEY] = [turn.to_session_dict() for turn in turns]
-        return turns
+        return self._enforce_total_session_budget(session_attributes)
 
     def save_last_reply(
         self,
@@ -97,9 +123,10 @@ class ConversationManager:
         speech: str,
         card_content: str,
     ) -> None:
-        """Guarda a última resposta para atender comandos de repetição."""
+        """Guarda a última resposta e garante que a sessão completa respeite o limite."""
         session_attributes[LAST_SPEECH_KEY] = speech
         session_attributes[LAST_CARD_KEY] = card_content
+        self._enforce_total_session_budget(session_attributes)
 
     def get_last_reply(self, session_attributes: dict[str, Any]) -> tuple[str, str] | None:
         """Retorna (speech, card_content) da última interação se disponível."""

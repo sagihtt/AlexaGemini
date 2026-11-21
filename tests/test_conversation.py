@@ -23,18 +23,19 @@ class ConversationManagerTest(unittest.TestCase):
         self.assertEqual(history[0].role, "user")
         self.assertEqual([t.text for t in history], ["P2", "R2", "P3", "R3"])
 
-    def test_enforces_max_session_bytes(self) -> None:
-        manager = ConversationManager(max_turns=6, max_session_bytes=350)
-        session: dict = {}
+    def test_enforces_max_session_bytes_across_history_and_saved_reply(self) -> None:
+        manager = ConversationManager(max_turns=6, max_session_bytes=450)
+        session: dict = {"account_given_name": "Thiago"}
 
         manager.append_exchange(session, "Pergunta um " * 5, "Resposta um " * 5)
-        manager.append_exchange(session, "Pergunta dois " * 5, "Resposta dois " * 5)
+        manager.save_last_reply(session, "Fala um " * 5, "Card um " * 8)
 
-        serialized = json.dumps(session[HISTORY_KEY], ensure_ascii=False).encode("utf-8")
-        self.assertLessEqual(len(serialized), 350)
-        history = manager.get_history(session)
-        self.assertGreaterEqual(len(history), 2)
-        self.assertEqual(history[0].role, "user")
+        manager.append_exchange(session, "Pergunta dois " * 5, "Resposta dois " * 5)
+        manager.save_last_reply(session, "Fala dois " * 5, "Card dois " * 10)
+
+        total_bytes = len(json.dumps(session, ensure_ascii=False).encode("utf-8"))
+        self.assertLessEqual(total_bytes, 450)
+        self.assertIsNotNone(manager.get_last_reply(session))
 
     def test_ignores_malformed_session_entries(self) -> None:
         manager = ConversationManager()

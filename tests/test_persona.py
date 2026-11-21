@@ -1,13 +1,24 @@
-"""Testes das falas personalizadas e higienização de identificadores."""
+"""Testes das falas personalizadas, higienização e validade XML de todo o catálogo."""
 
 from __future__ import annotations
 
 import unittest
+import xml.etree.ElementTree as ET
 
 import tests  # noqa: F401
-from src.models import PersonalizedMessage
+from src.models import PersonalizedMessage, SpeakerIdentity
 from src.persona import (
+    _CLEAR_MESSAGES,
+    _CLEAR_REPROMPT,
+    _EMPTY_SLOT_MESSAGE,
+    _HANDOFF_MESSAGES,
+    _LAUNCH_MESSAGES,
+    _LAUNCH_REPROMPT,
+    _REPEAT_EMPTY_MESSAGE,
+    _STOP_MESSAGES,
+    _TIMEOUT_MESSAGE,
     build_clear_history_reply,
+    build_empty_slot_reply,
     build_fallback_reply,
     build_handoff_to_alexa,
     build_help_reply,
@@ -19,6 +30,7 @@ from src.persona import (
     sanitize_person_id,
     sanitize_user_name,
 )
+from src.speech_formatter import render_personalized_card, render_personalized_ssml
 
 
 def _pick_first(options: tuple[PersonalizedMessage, ...] | list[PersonalizedMessage]) -> PersonalizedMessage:
@@ -67,10 +79,45 @@ class PersonaTest(unittest.TestCase):
         repeat_empty = build_repeat_empty_reply()
         self.assertIn("{name}", repeat_empty.named_template)
 
+        empty_slot = build_empty_slot_reply()
+        self.assertIn("{name}", empty_slot.named_template)
+
+        timeout_msg = build_timeout_reply()
+        self.assertIn("{name}", timeout_msg.named_template)
+        self.assertIn("Alexa", timeout_msg.generic_text)
+
         self.assertIn("chame a Alexa", build_help_reply())
         self.assertIn("Alexa", build_fallback_reply())
-        self.assertIn("Alexa", build_timeout_reply())
         self.assertTrue(build_rate_limit_reply())
+
+    def test_all_personalized_messages_produce_valid_xml_across_all_speaker_modes(self) -> None:
+        catalog = (
+            *_LAUNCH_MESSAGES,
+            _LAUNCH_REPROMPT,
+            *_HANDOFF_MESSAGES,
+            *_STOP_MESSAGES,
+            *_CLEAR_MESSAGES,
+            _CLEAR_REPROMPT,
+            _REPEAT_EMPTY_MESSAGE,
+            _EMPTY_SLOT_MESSAGE,
+            _TIMEOUT_MESSAGE,
+        )
+        speakers = (
+            SpeakerIdentity(person_id="amzn1.ask.person.TEST123"),
+            SpeakerIdentity(display_name="Thiago"),
+            SpeakerIdentity(),
+            None,
+        )
+        for msg in catalog:
+            self.assertIn("{name}", msg.named_template)
+            self.assertNotIn("{name}", msg.generic_text)
+            for speaker in speakers:
+                ssml = render_personalized_ssml(msg, speaker, voice_name="Ricardo")
+                ET.fromstring(f'<speak xmlns:alexa="https://developer.amazon.com/alexa">{ssml}</speak>')
+                card = render_personalized_card(msg, speaker)
+                self.assertNotIn("<voice", card)
+                self.assertNotIn("<alexa:name", card)
+                self.assertNotIn("{name}", card)
 
 
 if __name__ == "__main__":

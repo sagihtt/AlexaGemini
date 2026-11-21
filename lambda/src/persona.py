@@ -85,6 +85,16 @@ _REPEAT_EMPTY_MESSAGE = PersonalizedMessage(
     "Ainda nem comecei a falar. Manda a primeira pergunta.",
 )
 
+_EMPTY_SLOT_MESSAGE = PersonalizedMessage(
+    "Não peguei sua pergunta direito, {name}. Pode repetir?",
+    "Não peguei sua pergunta direito. Pode repetir?",
+)
+
+_TIMEOUT_MESSAGE = PersonalizedMessage(
+    "Demorei demais pensando, {name}, e a Alexa já tá me apressando. Tenta perguntar de um jeito mais curto?",
+    "Demorei demais pensando e a Alexa já tá me apressando. Tenta perguntar de um jeito mais curto?",
+)
+
 _REPROMPTS = (
     "Mais alguma coisa?",
     "Quer puxar outro assunto?",
@@ -146,10 +156,20 @@ def build_repeat_empty_reply() -> PersonalizedMessage:
     return _REPEAT_EMPTY_MESSAGE
 
 
+def build_empty_slot_reply() -> PersonalizedMessage:
+    """Pede repetição quando o slot de pergunta vem vazio."""
+    return _EMPTY_SLOT_MESSAGE
+
+
+def build_timeout_reply() -> PersonalizedMessage:
+    """Resposta quando a API estoura o orçamento de tempo."""
+    return _TIMEOUT_MESSAGE
+
+
 def build_help_reply() -> str:
     """Explica os comandos principais em tom conversacional."""
     return (
-        "Pode perguntar qualquer coisa começando com como, o que, por que, quem ou me diz. "
+        "Pode perguntar qualquer coisa começando com como, o que, por que, quem, explica, pesquisa ou me diz. "
         "Para devolver pra Alexa, diga chama ela, chame a Alexa ou parar."
     )
 
@@ -157,16 +177,6 @@ def build_help_reply() -> str:
 def build_fallback_reply() -> str:
     """Orienta quando o modelo de voz da Alexa não casa com nenhum intent."""
     return "A Alexa me passou meio cortado e não captei direito. Tenta começar com como, o que ou me diz."
-
-
-def build_empty_slot_reply() -> str:
-    """Pede repetição quando o slot de pergunta vem vazio."""
-    return "Não peguei sua pergunta direito. Pode repetir?"
-
-
-def build_timeout_reply() -> str:
-    """Resposta quando a API estoura o orçamento de tempo."""
-    return "Demorei demais pensando e a Alexa já tá me apressando. Tenta perguntar de um jeito mais curto?"
 
 
 def build_rate_limit_reply() -> str:

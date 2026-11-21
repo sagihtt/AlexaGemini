@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import sys
+import types
 import unittest
+from unittest.mock import patch
 
 import tests  # noqa: F401
 from src.config import AppConfig
@@ -22,6 +26,16 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.voice_name, "Ricardo")
         self.assertEqual(cfg.user_name, "")
         self.assertTrue(cfg.use_alexa_profile_name)
+
+    def test_loads_from_local_secrets_when_env_is_none_and_var_is_absent(self) -> None:
+        fake_secrets = types.ModuleType("local_secrets")
+        fake_secrets.GEMINI_API_KEY = "AIzaFromLocalSecrets12345678901234"  # type: ignore[attr-defined]
+        with (
+            patch.dict(os.environ, {}, clear=True),
+            patch.dict(sys.modules, {"local_secrets": fake_secrets}),
+        ):
+            cfg = AppConfig.from_env(None)
+        self.assertEqual(cfg.api_key, "AIzaFromLocalSecrets12345678901234")
 
     def test_env_overrides(self) -> None:
         cfg = AppConfig.from_env(

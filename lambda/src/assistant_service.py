@@ -119,21 +119,29 @@ class AssistantService:
         raw_slot_value: str | None,
         session_attributes: dict[str, Any],
         speaker: SpeakerIdentity | None = None,
+        *,
+        request_started_at: float | None = None,
     ) -> SkillReply:
         """Processa uma pergunta de voz, mantém contexto e formata voz + cartão."""
-        del speaker  # Reservado para futuras personalizações por perfil.
         prompt = build_user_prompt(intent_name, raw_slot_value)
         if not prompt:
-            return self._voice_reply(
+            return self._personalized_reply(
                 build_empty_slot_reply(),
-                reprompt="Pode repetir o que gostaria de saber?",
+                speaker,
+                reprompt_plain="Pode repetir o que gostaria de saber?",
             )
 
         history = self._conversation.get_history(session_attributes)
         reprompt_plain = build_reprompt(chooser=self._chooser)
+        speaker_name = speaker.display_name if speaker else None
 
         try:
-            result = self._gemini.generate_reply(prompt, history)
+            result = self._gemini.generate_reply(
+                prompt,
+                history,
+                speaker_name=speaker_name,
+                request_started_at=request_started_at,
+            )
         except GeminiAuthError as exc:
             logger.error("Erro de autenticação na API do Gemini: %s", exc)
             return self._voice_reply(build_auth_error_reply(), reprompt=reprompt_plain)
@@ -142,7 +150,11 @@ class AssistantService:
             return self._voice_reply(build_rate_limit_reply(), reprompt=reprompt_plain)
         except GeminiTimeoutError as exc:
             logger.warning("Timeout aguardando resposta do Gemini: %s", exc)
-            return self._voice_reply(build_timeout_reply(), reprompt=reprompt_plain)
+            return self._personalized_reply(
+                build_timeout_reply(),
+                speaker,
+                reprompt_plain=reprompt_plain,
+            )
         except GeminiBlockedError as exc:
             logger.info("Resposta bloqueada por segurança: %s", exc)
             return self._voice_reply(build_blocked_error_reply(), reprompt=reprompt_plain)

@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any, Protocol
 
 from src.config import AppConfig
@@ -23,11 +24,19 @@ from src.exceptions import (
 )
 from src.models import GeminiResponse, GroundingSource, Turn
 from src.observability import redact_secrets
+from src.persona import sanitize_user_name
 
 logger = logging.getLogger("alexa_gemini.client")
 
 GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
-_BLOCK_FINISH_REASONS = frozenset({"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT"})
+BRAZIL_TZ = timezone(timedelta(hours=-3))
+_BLOCK_FINISH_REASONS = frozenset(
+    {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"}
+)
+
+
+def _default_now_brazil() -> datetime:
+    return datetime.now(BRAZIL_TZ)
 
 
 @dataclass(frozen=True)
@@ -148,14 +157,24 @@ class GeminiClient:
         config: AppConfig,
         transport: HttpTransport | None = None,
         clock: Callable[[], float] = time.monotonic,
+        now_fn: Callable[[], datetime] = _default_now_brazil,
     ) -> None:
         self._config = config
         self._transport = transport or UrllibHttpTransport()
         self._clock = clock
+        self._now_fn = now_fn
 
-    def generate_reply(self, user_text: str, history: Sequence[Turn]) -> GeminiResponse:
+    def generate_reply(
+        self,
+        user_text: str,
+        history: Sequence[Turn],
+        *,
+        speaker_name: str | None = None,
+        request_started_at: float | None = None,
+    ) -> GeminiResponse:
         """Gera resposta no modelo principal e aciona fallback dentro do orçamento."""
-        deadline = self._clock() + self._config.total_budget_sec
+        origin = self._clock() if request_started_at is None else request_started_at
+        deadline = origin + self._config.total_budget_sec
         primary_timeout = min(self._config.request_timeout_sec, self._remaining_sec(deadline))
         if primary_timeout <= 0.1:
             raise GeminiTimeoutError("Orçamento de tempo esgotado antes da chamada principal.")
@@ -165,6 +184,7 @@ class GeminiClient:
                 model=self._config.model,
                 user_text=user_text,
                 history=history,
+                speaker_name=speaker_name,
                 timeout_sec=primary_timeout,
                 include_thinking=bool(self._config.thinking_level),
                 enable_search=self._config.enable_google_search,
@@ -194,6 +214,7 @@ class GeminiClient:
                 model=self._config.fallback_model,
                 user_text=user_text,
                 history=history,
+                speaker_name=speaker_name,
                 timeout_sec=min(self._config.request_timeout_sec, remaining),
                 include_thinking=False,
                 enable_search=False,
@@ -203,11 +224,20 @@ class GeminiClient:
     def _remaining_sec(self, deadline: float) -> float:
         return deadline - self._clock()
 
+    def _build_system_instruction(self, speaker_name: str | None) -> str:
+        date_str = self._now_fn().strftime("%Y-%m-%d")
+        instruction = f"{self._config.system_prompt} Data atual no Brasil (UTC-3): {date_str}."
+        cleaned_name = sanitize_user_name(speaker_name)
+        if cleaned_name:
+            instruction += f" Você está conversando com {cleaned_name}."
+        return instruction
+
     def _build_payload(
         self,
         *,
         user_text: str,
         history: Sequence[Turn],
+        speaker_name: str | None,
         include_thinking: bool,
         enable_search: bool,
     ) -> dict[str, Any]:
@@ -222,7 +252,9 @@ class GeminiClient:
             generation_config["thinkingConfig"] = {"thinkingLevel": self._config.thinking_level}
 
         payload: dict[str, Any] = {
-            "system_instruction": {"parts": [{"text": self._config.system_prompt}]},
+            "system_instruction": {
+                "parts": [{"text": self._build_system_instruction(speaker_name)}]
+            },
             "contents": contents,
             "generationConfig": generation_config,
         }
@@ -237,6 +269,7 @@ class GeminiClient:
         model: str,
         user_text: str,
         history: Sequence[Turn],
+        speaker_name: str | None,
         timeout_sec: float,
         include_thinking: bool,
         enable_search: bool,
@@ -250,6 +283,7 @@ class GeminiClient:
         payload = self._build_payload(
             user_text=user_text,
             history=history,
+            speaker_name=speaker_name,
             include_thinking=include_thinking,
             enable_search=enable_search,
         )
@@ -263,7 +297,8 @@ class GeminiClient:
         )
         latency_ms = max(0, int((self._clock() - started) * 1000))
 
-        self._raise_for_status(http_response)
+        allow_400_fallback = not fallback_used and (include_thinking or enable_search)
+        self._raise_for_status(http_response, allow_400_fallback=allow_400_fallback)
         response = self._parse_response(
             body=http_response.body,
             model=model,
@@ -285,16 +320,27 @@ class GeminiClient:
         )
         return response
 
-    def _raise_for_status(self, response: HttpResponse) -> None:
+    def _raise_for_status(
+        self,
+        response: HttpResponse,
+        *,
+        allow_400_fallback: bool = False,
+    ) -> None:
         code = response.status_code
         if 200 <= code < 300:
             return
 
         detail = _extract_error_message(response.body)
         if code in (401, 403):
-            raise GeminiAuthError(f"Falha de autenticação no Gemini ({code}): {detail}", status_code=code)
+            raise GeminiAuthError(
+                f"Falha de autenticação no Gemini ({code}): {detail}",
+                status_code=code,
+            )
         if code == 429:
-            raise GeminiRateLimitError(f"Limite de cota/requisições ({code}): {detail}", status_code=code)
+            raise GeminiRateLimitError(
+                f"Limite de cota/requisições ({code}): {detail}",
+                status_code=code,
+            )
         if code == 404:
             raise GeminiServiceError(
                 f"Modelo não encontrado ({code}): {detail}",
@@ -305,7 +351,7 @@ class GeminiClient:
             raise GeminiServiceError(
                 f"Requisição inválida ao Gemini ({code}): {detail}",
                 status_code=code,
-                retryable=False,
+                retryable=allow_400_fallback,
             )
         raise GeminiServiceError(
             f"Indisponibilidade no serviço Gemini ({code}): {detail}",
@@ -362,7 +408,10 @@ class GeminiClient:
         if not combined_text:
             if finish_reason in _BLOCK_FINISH_REASONS:
                 raise GeminiBlockedError(f"Resposta bloqueada pelo filtro ({finish_reason}).")
-            raise GeminiServiceError("Gemini não retornou conteúdo textual útil.", retryable=True)
+            raise GeminiServiceError(
+                f"Gemini não retornou conteúdo textual útil (finishReason={finish_reason!r}).",
+                retryable=True,
+            )
 
         sources = _extract_grounding_sources(first)
         prompt_tokens, output_tokens = _extract_token_counts(data)

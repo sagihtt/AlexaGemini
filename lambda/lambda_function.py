@@ -12,12 +12,13 @@ from ask_sdk_core.skill_builder import SkillBuilder
 from ask_sdk_model import Response
 
 from src.assistant_service import AssistantService
-from src.config import AppConfig
+from src.config import VALID_VOICE_NAMES, AppConfig
 from src.conversation import ConversationManager
 from src.exceptions import ConfigError
 from src.gemini_client import GeminiClient
 from src.handlers import build_skill
 from src.observability import configure_logging
+from src.speech_formatter import format_plain_for_speech
 
 configure_logging(os.environ.get("LOG_LEVEL", "INFO"))
 logger = logging.getLogger("alexa_gemini.entrypoint")
@@ -26,20 +27,23 @@ logger = logging.getLogger("alexa_gemini.entrypoint")
 class _MisconfiguredSkillHandler(AbstractRequestHandler):
     """Responde por voz caso a chave da API ou configuração inicial esteja inválida."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(self, reason: str, voice_name: str = "Ricardo") -> None:
         self._reason = reason
+        self._voice_name = voice_name if voice_name in VALID_VOICE_NAMES else "Ricardo"
 
     def can_handle(self, handler_input: HandlerInput) -> bool:
         return True
 
     def handle(self, handler_input: HandlerInput) -> Response:
         logger.error("Skill executada com configuração inválida: %s", self._reason)
+        speech = format_plain_for_speech(
+            "A chave da API do Gemini ainda não foi configurada corretamente. "
+            "Revise as variáveis de ambiente ou o arquivo de segredos.",
+            voice_name=self._voice_name,
+        )
         return (
             handler_input.response_builder
-            .speak(
-                "A chave da API do Gemini ainda não foi configurada corretamente. "
-                "Revise as variáveis de ambiente ou o arquivo de segredos."
-            )
+            .speak(speech)
             .set_should_end_session(True)
             .response
         )
@@ -62,12 +66,21 @@ def _create_lambda_handler() -> Any:
         return build_skill(service=service, config=config).lambda_handler()
     except ConfigError as exc:
         logger.error("Falha de configuração ao iniciar skill: %s", exc)
+        raw_voice = os.environ.get("ALEXA_VOICE_NAME", "Ricardo").strip()
         fallback_sb = SkillBuilder()
-        fallback_sb.add_request_handler(_MisconfiguredSkillHandler(str(exc)))
+        fallback_sb.add_request_handler(
+            _MisconfiguredSkillHandler(str(exc), voice_name=raw_voice)
+        )
         return fallback_sb.lambda_handler()
 
 
 _CACHED_HANDLER: Any | None = None
+
+
+def reset_cached_handler() -> None:
+    """Limpa o handler em cache para permitir testes isolados de inicialização."""
+    global _CACHED_HANDLER
+    _CACHED_HANDLER = None
 
 
 def lambda_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:

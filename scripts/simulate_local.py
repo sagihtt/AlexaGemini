@@ -36,10 +36,14 @@ _PHRASE_PREFIX_MAP: tuple[tuple[str, str], ...] = (
     ("traduz ", "TraduzirIntent"),
     ("resuma ", "ResumirIntent"),
     ("resume ", "ResumirIntent"),
+    ("me explica ", "ExplicarIntent"),
+    ("explique ", "ExplicarIntent"),
+    ("explica ", "ExplicarIntent"),
+    ("pesquise ", "PesquisarIntent"),
+    ("pesquisa ", "PesquisarIntent"),
+    ("busca ", "PesquisarIntent"),
     ("me diz ", "PerguntarIntent"),
-    ("me explica ", "PerguntarIntent"),
     ("me fala ", "PerguntarIntent"),
-    ("pesquisa ", "PerguntarIntent"),
 )
 
 _CLEAR_COMMANDS = frozenset(

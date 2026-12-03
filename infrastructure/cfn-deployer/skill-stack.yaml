@@ -1,0 +1,105 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Stack CloudFormation da skill privada Assistente Gemini para Alexa (ASK CLI v2).
+
+Parameters:
+  SkillId:
+    Type: String
+    Description: ID da skill Alexa (amzn1.ask.skill.*) preenchido pelo ASK CLI.
+  LambdaRuntime:
+    Type: String
+    Default: python3.12
+  LambdaHandler:
+    Type: String
+    Default: lambda_function.lambda_handler
+  CodeBucket:
+    Type: String
+    Description: Bucket S3 gerenciado pelo ASK CLI com o pacote zip da Lambda.
+  CodeKey:
+    Type: String
+    Description: Chave S3 do pacote zip da Lambda.
+  CodeVersion:
+    Type: String
+    Description: Versao do objeto S3 do pacote zip da Lambda.
+  GeminiApiKey:
+    Type: String
+    NoEcho: true
+    Default: ""
+    Description: Chave paga da API do Google AI Studio (opcional se usar local_secrets.py).
+  GeminiModel:
+    Type: String
+    Default: gemini-4-hydrogen
+  GeminiFallbackModel:
+    Type: String
+    Default: gemini-3.1-flash-lite
+  GeminiThinkingLevel:
+    Type: String
+    Default: low
+  AlexaVoiceName:
+    Type: String
+    Default: Ricardo
+
+Resources:
+  AlexaSkillIAMRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - lambda.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      Policies:
+        - PolicyName: AlexaGeminiCloudWatchLogsPolicy
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !GetAtt AlexaSkillLogGroup.Arn
+
+  AlexaSkillFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      Description: Backend Python da skill privada Assistente Gemini na Echo Dot.
+      Code:
+        S3Bucket: !Ref CodeBucket
+        S3Key: !Ref CodeKey
+        S3ObjectVersion: !Ref CodeVersion
+      Handler: !Ref LambdaHandler
+      Runtime: !Ref LambdaRuntime
+      Role: !GetAtt AlexaSkillIAMRole.Arn
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          ALEXA_SKILL_ID: !Ref SkillId
+          GEMINI_API_KEY: !Ref GeminiApiKey
+          GEMINI_MODEL: !Ref GeminiModel
+          GEMINI_FALLBACK_MODEL: !Ref GeminiFallbackModel
+          GEMINI_THINKING_LEVEL: !Ref GeminiThinkingLevel
+          GEMINI_ENABLE_GOOGLE_SEARCH: "true"
+          ALEXA_VOICE_NAME: !Ref AlexaVoiceName
+
+  AlexaSkillLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/aws/lambda/${AlexaSkillFunction}"
+      RetentionInDays: 14
+
+  AlexaSkillFunctionEventPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      Action: lambda:InvokeFunction
+      FunctionName: !GetAtt AlexaSkillFunction.Arn
+      Principal: alexa-appkit.amazon.com
+      EventSourceToken: !Ref SkillId
+
+Outputs:
+  SkillEndpoint:
+    Description: ARN da funcao AWS Lambda vinculada ao endpoint da skill Alexa.
+    Value: !GetAtt AlexaSkillFunction.Arn

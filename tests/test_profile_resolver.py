@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from typing import Any
 
 import tests  # noqa: F401
-from src.config import AppConfig
+
+from src.config import AppConfig, parse_person_profiles
 from src.profile_resolver import ACCOUNT_NAME_SESSION_KEY, resolve_speaker
 
 
@@ -64,6 +65,31 @@ class ProfileResolverTest(unittest.TestCase):
         self.assertEqual(second.person_id, "amzn1.ask.person.BOB")
         self.assertEqual(ups.profile_calls, 0)
         self.assertNotIn(ACCOUNT_NAME_SESSION_KEY, session)
+
+    def test_enriches_voice_id_with_mapped_person_profile_for_gemini(self) -> None:
+        profiles = parse_person_profiles(
+            "amzn1.ask.person.THIAGO=Thiago: gosta de tecnologia;"
+            "amzn1.ask.person.MARIA=Maria: respostas curtas do dia a dia"
+        )
+        cfg = _make_config(person_profiles=profiles)
+        session: dict[str, Any] = {}
+
+        t_speaker = resolve_speaker(
+            _make_handler_input(None, person_id="amzn1.ask.person.THIAGO"),
+            cfg,
+            session,
+        )
+        m_speaker = resolve_speaker(
+            _make_handler_input(None, person_id="amzn1.ask.person.MARIA"),
+            cfg,
+            session,
+        )
+
+        self.assertEqual(t_speaker.person_id, "amzn1.ask.person.THIAGO")
+        self.assertEqual(t_speaker.display_name, "Thiago")
+        self.assertEqual(t_speaker.profile_note, "gosta de tecnologia")
+        self.assertEqual(m_speaker.display_name, "Maria")
+        self.assertEqual(m_speaker.profile_note, "respostas curtas do dia a dia")
 
     def test_falls_back_to_account_given_name_and_caches_once_when_no_voice_id(self) -> None:
         ups = FakeUpsClient(profile_name="Thiago")

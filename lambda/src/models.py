@@ -55,6 +55,8 @@ class GeminiResponse:
     sources: tuple[GroundingSource, ...] = ()
     prompt_tokens: int | None = None
     output_tokens: int | None = None
+    thoughts_tokens: int | None = None
+    finish_reason: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,7 @@ class SpeakerIdentity:
 
     display_name: str | None = None
     person_id: str | None = None
+    profile_note: str | None = None
 
     @property
     def is_recognized_voice(self) -> bool:

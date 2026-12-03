@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
 from src.exceptions import ConfigError
+from src.persona import sanitize_person_id
 
 PLACEHOLDER_API_KEY = "COLE_SUA_CHAVE_AQUI"
 VALID_THINKING_LEVELS = frozenset({"", "minimal", "low", "medium", "high", "xhigh"})
 VALID_VOICE_NAMES = frozenset({"", "Ricardo", "Camila", "Vitoria"})
+VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
+_VOICE_CANONICAL_MAP = {name.lower(): name for name in VALID_VOICE_NAMES}
+_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_SKILL_ID_RE = re.compile(r"^amzn1\.ask\.skill\.[A-Za-z0-9-]+$")
 
 DEFAULT_SYSTEM_PROMPT = (
     "Você é o Google Gemini atendendo em uma Echo Dot no Brasil a convite da Alexa. "
@@ -43,13 +49,63 @@ def _parse_float(raw: str, var_name: str) -> float:
         raise ConfigError(f"Valor numérico inválido em {var_name}: {raw!r}") from exc
 
 
-def _load_local_secret() -> str:
+def _normalize_model_name(raw: str) -> str:
+    cleaned = raw.strip()
+    if cleaned.startswith("models/"):
+        cleaned = cleaned[len("models/") :].strip()
+    return cleaned
+
+
+def parse_person_profiles(raw: str | Mapping[str, str] | None) -> tuple[tuple[str, str], ...]:
+    """Converte mapa `personId=Nome[:nota];...` ou dict em tupla imutável validada."""
+    if not raw:
+        return ()
+
+    items: list[tuple[str, str]] = []
+    if isinstance(raw, Mapping):
+        pairs = list(raw.items())
+    else:
+        pairs = []
+        for entry in raw.split(";"):
+            chunk = entry.strip()
+            if not chunk:
+                continue
+            if "=" not in chunk:
+                raise ConfigError(
+                    f"Entrada inválida em ALEXA_PERSON_PROFILES ({chunk!r}); "
+                    "use 'personId=Nome' separado por ';'."
+                )
+            k, v = chunk.split("=", 1)
+            pairs.append((k, v))
+
+    seen: dict[str, str] = {}
+    for raw_pid, raw_label in pairs:
+        pid = sanitize_person_id(raw_pid)
+        if not pid:
+            raise ConfigError(f"personId inválido em ALEXA_PERSON_PROFILES: {raw_pid!r}")
+        label = " ".join(str(raw_label).split()).strip()
+        if not label:
+            raise ConfigError(f"Perfil vazio para {pid} em ALEXA_PERSON_PROFILES.")
+        seen[pid] = label[:200]
+
+    items.extend(seen.items())
+    return tuple(items)
+
+
+def _load_local_secrets() -> tuple[str, tuple[tuple[str, str], ...]]:
     try:
         import local_secrets  # type: ignore[import-not-found]
     except ImportError:
-        return ""
-    value = getattr(local_secrets, "GEMINI_API_KEY", "")
-    return value.strip() if isinstance(value, str) else ""
+        return "", ()
+    raw_key = getattr(local_secrets, "GEMINI_API_KEY", "")
+    key = raw_key.strip() if isinstance(raw_key, str) else ""
+    raw_profiles = getattr(local_secrets, "PERSON_PROFILES", None)
+    profiles = (
+        parse_person_profiles(raw_profiles)
+        if isinstance(raw_profiles, (str, Mapping))
+        else ()
+    )
+    return key, profiles
 
 
 @dataclass(frozen=True)
@@ -62,33 +118,59 @@ class AppConfig:
     thinking_level: str = "low"
     enable_google_search: bool = True
     temperature: float = 0.7
-    max_output_tokens: int = 512
-    request_timeout_sec: float = 5.5
-    total_budget_sec: float = 6.8
-    min_fallback_budget_sec: float = 1.8
+    max_output_tokens: int = 1024
+    request_timeout_sec: float = 4.8
+    total_budget_sec: float = 7.2
+    min_fallback_budget_sec: float = 1.6
     max_history_turns: int = 6
     max_session_bytes: int = 12000
     max_speech_chars: int = 650
     enable_progressive_response: bool = False
     voice_name: str = "Ricardo"
     user_name: str = ""
+    person_profiles: tuple[tuple[str, str], ...] = ()
     use_alexa_profile_name: bool = True
+    alexa_skill_id: str = ""
     log_level: str = "INFO"
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "api_key", self.api_key.strip())
+        object.__setattr__(self, "model", _normalize_model_name(self.model))
+        object.__setattr__(self, "fallback_model", _normalize_model_name(self.fallback_model))
+        object.__setattr__(self, "thinking_level", self.thinking_level.strip().lower())
+        canonical_voice = _VOICE_CANONICAL_MAP.get(
+            self.voice_name.strip().lower(),
+            self.voice_name.strip(),
+        )
+        object.__setattr__(self, "voice_name", canonical_voice)
+        object.__setattr__(self, "user_name", self.user_name.strip())
+        object.__setattr__(self, "alexa_skill_id", self.alexa_skill_id.strip())
+        object.__setattr__(self, "log_level", self.log_level.strip().upper())
         self.validate_for_runtime()
+
+    def get_person_profile_raw(self, person_id: str | None) -> str | None:
+        """Retorna a definição `Nome[:nota]` associada a um `personId`, se cadastrada."""
+        if not person_id:
+            return None
+        for pid, profile in self.person_profiles:
+            if pid == person_id:
+                return profile
+        return None
 
     def validate_for_runtime(self) -> None:
         """Valida limites operacionais e compatibilidade entre parâmetros e modelo."""
-        cleaned_key = self.api_key.strip()
-        if not cleaned_key or cleaned_key == PLACEHOLDER_API_KEY:
+        if not self.api_key or self.api_key == PLACEHOLDER_API_KEY:
             raise ConfigError(
-                "GEMINI_API_KEY não configurada. Defina a variável de ambiente ou lambda/local_secrets.py."
+                "GEMINI_API_KEY não configurada. Defina a variável de ambiente "
+                "ou lambda/local_secrets.py."
             )
 
-        if not self.model.strip():
-            raise ConfigError("GEMINI_MODEL não pode estar vazio.")
+        if not self.model or not _MODEL_NAME_RE.match(self.model):
+            raise ConfigError(f"GEMINI_MODEL inválido: {self.model!r}.")
+
+        if self.fallback_model and not _MODEL_NAME_RE.match(self.fallback_model):
+            raise ConfigError(f"GEMINI_FALLBACK_MODEL inválido: {self.fallback_model!r}.")
 
         if self.thinking_level not in VALID_THINKING_LEVELS:
             raise ConfigError(
@@ -116,7 +198,16 @@ class AppConfig:
             )
 
         if self.min_fallback_budget_sec <= 0:
-            raise ConfigError("min_fallback_budget_sec deve ser positivo.")
+            raise ConfigError("GEMINI_MIN_FALLBACK_BUDGET_SEC deve ser positivo.")
+
+        has_distinct_fallback = bool(self.fallback_model) and self.fallback_model != self.model
+        min_needed = self.request_timeout_sec + self.min_fallback_budget_sec + 0.3
+        if has_distinct_fallback and min_needed > self.total_budget_sec:
+            raise ConfigError(
+                "Orçamento insuficiente para fallback em caso de timeout (inclua >=0.3s de margem "
+                "TLS): GEMINI_REQUEST_TIMEOUT_SEC + GEMINI_MIN_FALLBACK_BUDGET_SEC + 0.3 "
+                "<= GEMINI_TOTAL_BUDGET_SEC."
+            )
 
         if self.max_history_turns < 0:
             raise ConfigError("ALEXA_MAX_HISTORY_TURNS não pode ser negativo.")
@@ -133,14 +224,25 @@ class AppConfig:
                 "A Alexa pt-BR aceita apenas 'Ricardo', 'Camila', 'Vitoria' ou vazio ''."
             )
 
+        if self.alexa_skill_id and not _SKILL_ID_RE.match(self.alexa_skill_id):
+            raise ConfigError(
+                f"ALEXA_SKILL_ID inválido: {self.alexa_skill_id!r}. "
+                "Esperado formato 'amzn1.ask.skill.<id>'."
+            )
+
+        if self.log_level not in VALID_LOG_LEVELS:
+            raise ConfigError(
+                f"LOG_LEVEL inválido: {self.log_level!r}. "
+                "Use DEBUG, INFO, WARNING, ERROR ou CRITICAL."
+            )
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> AppConfig:
         """Constrói AppConfig a partir de variáveis de ambiente (ou mapeamento explícito)."""
         source = os.environ if env is None else env
 
-        api_key = source.get("GEMINI_API_KEY", "").strip()
-        if not api_key and env is None:
-            api_key = _load_local_secret()
+        local_key, local_profiles = _load_local_secrets() if env is None else ("", ())
+        api_key = source.get("GEMINI_API_KEY", "").strip() or local_key
 
         def get_str(name: str, default: str) -> str:
             val = source.get(name)
@@ -158,23 +260,31 @@ class AppConfig:
             val = source.get(name)
             return default if val is None or not val.strip() else _parse_float(val, name)
 
+        env_profiles_raw = get_str("ALEXA_PERSON_PROFILES", "")
+        person_profiles = (
+            parse_person_profiles(env_profiles_raw) if env_profiles_raw else local_profiles
+        )
+
         return cls(
             api_key=api_key,
             model=get_str("GEMINI_MODEL", "gemini-4-hydrogen"),
             fallback_model=get_str("GEMINI_FALLBACK_MODEL", "gemini-3.1-flash-lite"),
-            thinking_level=get_str("GEMINI_THINKING_LEVEL", "low").lower(),
+            thinking_level=get_str("GEMINI_THINKING_LEVEL", "low"),
             enable_google_search=get_bool("GEMINI_ENABLE_GOOGLE_SEARCH", True),
             temperature=get_float("GEMINI_TEMPERATURE", 0.7),
-            max_output_tokens=get_int("GEMINI_MAX_OUTPUT_TOKENS", 512),
-            request_timeout_sec=get_float("GEMINI_REQUEST_TIMEOUT_SEC", 5.5),
-            total_budget_sec=get_float("GEMINI_TOTAL_BUDGET_SEC", 6.8),
+            max_output_tokens=get_int("GEMINI_MAX_OUTPUT_TOKENS", 1024),
+            request_timeout_sec=get_float("GEMINI_REQUEST_TIMEOUT_SEC", 4.8),
+            total_budget_sec=get_float("GEMINI_TOTAL_BUDGET_SEC", 7.2),
+            min_fallback_budget_sec=get_float("GEMINI_MIN_FALLBACK_BUDGET_SEC", 1.6),
             max_history_turns=get_int("ALEXA_MAX_HISTORY_TURNS", 6),
             max_session_bytes=get_int("ALEXA_MAX_SESSION_BYTES", 12000),
             max_speech_chars=get_int("ALEXA_MAX_SPEECH_CHARS", 650),
             enable_progressive_response=get_bool("ALEXA_ENABLE_PROGRESSIVE_RESPONSE", False),
             voice_name=get_str("ALEXA_VOICE_NAME", "Ricardo"),
             user_name=get_str("ALEXA_USER_NAME", ""),
+            person_profiles=person_profiles,
             use_alexa_profile_name=get_bool("ALEXA_USE_PROFILE_NAME", True),
-            log_level=get_str("LOG_LEVEL", "INFO").upper(),
+            alexa_skill_id=get_str("ALEXA_SKILL_ID", ""),
+            log_level=get_str("LOG_LEVEL", "INFO"),
             system_prompt=get_str("GEMINI_SYSTEM_PROMPT", DEFAULT_SYSTEM_PROMPT),
         )

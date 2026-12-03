@@ -13,7 +13,8 @@ from typing import Any
 from unittest.mock import patch
 
 import tests  # noqa: F401
-from simulate_local import _load_dotenv, _route_utterance
+
+from simulate_local import _load_dotenv, _route_utterance, _ssml_to_plain_speech
 from src.config import AppConfig
 from src.models import GeminiResponse
 from src.progressive_response import build_progressive_ssml, send_progressive_response
@@ -57,6 +58,7 @@ def _install_fake_ask_sdk() -> dict[str, types.ModuleType]:
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             self.request_handlers: list[Any] = []
             self.exception_handlers: list[Any] = []
+            self.skill_id: str | None = None
 
         def add_request_handler(self, handler: Any) -> None:
             self.request_handlers.append(handler)
@@ -66,10 +68,25 @@ def _install_fake_ask_sdk() -> dict[str, types.ModuleType]:
 
         def lambda_handler(self) -> Any:
             def _invoke(handler_input: Any, _context: Any = None) -> dict[str, Any]:
-                for h in self.request_handlers:
-                    if h.can_handle(handler_input):
-                        return h.handle(handler_input)
-                raise RuntimeError("No handler matched")
+                if self.skill_id:
+                    app = getattr(
+                        getattr(handler_input.request_envelope, "context", None),
+                        "system",
+                        None,
+                    )
+                    app_id = getattr(getattr(app, "application", None), "application_id", None)
+                    if app_id != self.skill_id:
+                        raise PermissionError("Skill ID mismatch")
+                try:
+                    for h in self.request_handlers:
+                        if h.can_handle(handler_input):
+                            return h.handle(handler_input)
+                    raise RuntimeError("No handler matched")
+                except Exception as exc:
+                    for eh in self.exception_handlers:
+                        if eh.can_handle(handler_input, exc):
+                            return eh.handle(handler_input, exc)
+                    raise
 
             return _invoke
 
@@ -146,6 +163,51 @@ def _install_fake_ask_sdk() -> dict[str, types.ModuleType]:
     return modules
 
 
+def _make_hi(
+    rb_cls: Any,
+    *,
+    object_type: str = "IntentRequest",
+    intent_name: str | None = None,
+    slot_value: str | None = None,
+    person_id: str | None = "amzn1.ask.person.USER1",
+    app_id: str = "amzn1.ask.skill.expected-123",
+    session_attrs: dict[str, Any] | None = None,
+    enqueued: list[Any] | None = None,
+) -> Any:
+    slots = {"pergunta": SimpleNamespace(value=slot_value)} if slot_value is not None else {}
+    intent = SimpleNamespace(name=intent_name, slots=slots) if intent_name else None
+    person = SimpleNamespace(person_id=person_id) if person_id else None
+    factory = (
+        SimpleNamespace(
+            get_directive_service=lambda: SimpleNamespace(
+                enqueue=lambda req: enqueued.append(req)
+            )
+        )
+        if enqueued is not None
+        else None
+    )
+    return SimpleNamespace(
+        request_envelope=SimpleNamespace(
+            request=SimpleNamespace(
+                object_type=object_type,
+                request_id="req-99",
+                intent=intent,
+            ),
+            context=SimpleNamespace(
+                system=SimpleNamespace(
+                    person=person,
+                    application=SimpleNamespace(application_id=app_id),
+                )
+            ),
+        ),
+        attributes_manager=SimpleNamespace(
+            session_attributes=session_attrs if session_attrs is not None else {}
+        ),
+        service_client_factory=factory,
+        response_builder=rb_cls(),
+    )
+
+
 class AdaptersAndScriptsTest(unittest.TestCase):
     def test_build_and_send_progressive_response_wraps_in_speak_tag(self) -> None:
         ssml = build_progressive_ssml("Deixa eu ver aqui.", voice_name="Ricardo")
@@ -168,7 +230,7 @@ class AdaptersAndScriptsTest(unittest.TestCase):
             '<speak><voice name="Ricardo">Só um segundo.</voice></speak>',
         )
 
-    def test_handlers_and_lambda_entrypoint_with_fake_ask_sdk(self) -> None:
+    def test_all_handlers_skill_id_check_and_global_exception_handler(self) -> None:
         fake_modules = _install_fake_ask_sdk()
         rb_cls = fake_modules.pop("_response_builder_cls")
 
@@ -183,26 +245,20 @@ class AdaptersAndScriptsTest(unittest.TestCase):
             importlib.reload(handlers)
             importlib.reload(lambda_function)
 
-            # 1. Testa fallback de configuração ausente falando com voz Ricardo
+            # 1. Fallback de configuração ausente
             lambda_function.reset_cached_handler()
-            misconfigured_hi = SimpleNamespace(
-                request_envelope=SimpleNamespace(
-                    request=SimpleNamespace(object_type="LaunchRequest"),
-                    context=SimpleNamespace(system=SimpleNamespace(person=None)),
-                ),
-                attributes_manager=SimpleNamespace(session_attributes={}),
-                response_builder=rb_cls(),
-            )
+            misconfigured_hi = _make_hi(rb_cls, object_type="LaunchRequest", person_id=None)
             with patch.dict(os.environ, {"GEMINI_API_KEY": ""}, clear=False):
                 lambda_function.reset_cached_handler()
                 out = lambda_function.lambda_handler(misconfigured_hi, None)
             self.assertIn('<voice name="Ricardo">', out["speech"])
             self.assertTrue(out["should_end_session"])
 
-            # 2. Testa dispatch de Launch, AskGemini e DevolverAlexa nos handlers
+            # 2. Testa todos os handlers + ALEXA_SKILL_ID
             cfg = AppConfig(
                 api_key="AIzaTestKey12345678901234567890",
                 enable_progressive_response=True,
+                alexa_skill_id="amzn1.ask.skill.expected-123",
             )
             stub_client = SimpleNamespace(
                 generate_reply=lambda *a, **kw: GeminiResponse(
@@ -218,68 +274,110 @@ class AdaptersAndScriptsTest(unittest.TestCase):
             )
             skill_fn = handlers.build_skill(service, cfg).lambda_handler()
 
-            enqueued: list[Any] = []
-            query_hi = SimpleNamespace(
-                request_envelope=SimpleNamespace(
-                    request=SimpleNamespace(
-                        object_type="IntentRequest",
-                        request_id="req-99",
-                        intent=SimpleNamespace(
-                            name="ExplicarIntent",
-                            slots={"pergunta": SimpleNamespace(value="o motor")},
-                        ),
-                    ),
-                    context=SimpleNamespace(
-                        system=SimpleNamespace(
-                            person=SimpleNamespace(person_id="amzn1.ask.person.USER1")
-                        )
-                    ),
-                ),
-                attributes_manager=SimpleNamespace(session_attributes={}),
-                service_client_factory=SimpleNamespace(
-                    get_directive_service=lambda: SimpleNamespace(
-                        enqueue=lambda req: enqueued.append(req)
-                    )
-                ),
-                response_builder=rb_cls(),
+            # Rejeita Skill ID desconhecido
+            bad_app_hi = _make_hi(
+                rb_cls,
+                object_type="LaunchRequest",
+                app_id="amzn1.ask.skill.other",
             )
-            query_res = skill_fn(query_hi)
+            with self.assertRaises(PermissionError):
+                skill_fn(bad_app_hi)
+
+            session: dict[str, Any] = {}
+            enqueued: list[Any] = []
+
+            launch_hi = _make_hi(rb_cls, object_type="LaunchRequest", session_attrs=session)
+            launch_res = skill_fn(launch_hi)
+            self.assertIn("Alexa", launch_res["speech"])
+
+            query_res = skill_fn(
+                _make_hi(
+                    rb_cls,
+                    intent_name="ExplicarIntent",
+                    slot_value="o motor",
+                    session_attrs=session,
+                    enqueued=enqueued,
+                )
+            )
             self.assertEqual(len(enqueued), 1)
             self.assertIn("Motor usa eletromagnetismo.", query_res["speech"])
 
-            handoff_hi = SimpleNamespace(
-                request_envelope=SimpleNamespace(
-                    request=SimpleNamespace(
-                        object_type="IntentRequest",
-                        intent=SimpleNamespace(name="DevolverAlexaIntent", slots={}),
-                    ),
-                    context=SimpleNamespace(
-                        system=SimpleNamespace(
-                            person=SimpleNamespace(person_id="amzn1.ask.person.USER1")
-                        )
-                    ),
-                ),
-                attributes_manager=SimpleNamespace(session_attributes={}),
-                response_builder=rb_cls(),
+            repeat_res = skill_fn(
+                _make_hi(rb_cls, intent_name="AMAZON.RepeatIntent", session_attrs=session)
             )
-            handoff_res = skill_fn(handoff_hi)
+            self.assertIn("Motor usa eletromagnetismo.", repeat_res["speech"])
+
+            clear_res = skill_fn(
+                _make_hi(rb_cls, intent_name="LimparContextoIntent", session_attrs=session)
+            )
+            self.assertFalse(clear_res.get("should_end_session", False))
+
+            help_res = skill_fn(_make_hi(rb_cls, intent_name="AMAZON.HelpIntent"))
+            self.assertIn("chame a Alexa", help_res["speech"])
+
+            fallback_res = skill_fn(_make_hi(rb_cls, intent_name="AMAZON.FallbackIntent"))
+            self.assertIn("cortado", fallback_res["speech"])
+
+            stop_res = skill_fn(_make_hi(rb_cls, intent_name="AMAZON.StopIntent"))
+            self.assertTrue(stop_res["should_end_session"])
+
+            ended_res = skill_fn(_make_hi(rb_cls, object_type="SessionEndedRequest"))
+            self.assertEqual(ended_res, {})
+
+            handoff_res = skill_fn(_make_hi(rb_cls, intent_name="DevolverAlexaIntent"))
+            expected_tag = '<alexa:name type="first" personId="amzn1.ask.person.USER1"/>'
             self.assertTrue(handoff_res["should_end_session"])
-            self.assertIn('<alexa:name type="first" personId="amzn1.ask.person.USER1"/>', handoff_res["speech"])
+            self.assertIn(expected_tag, handoff_res["speech"])
+
+            # 3. GlobalExceptionHandler captura erro inesperado
+            err_res = skill_fn(_make_hi(rb_cls, object_type="UnknownRequestType"))
+            self.assertIn("imprevisto", err_res["speech"])
+            self.assertIn("Pode repetir", err_res["reprompt"])
 
     def test_simulate_local_routing_and_dotenv_loader(self) -> None:
-        self.assertEqual(_route_utterance("como funciona o sol"), ("ComoIntent", "funciona o sol"))
-        self.assertEqual(_route_utterance("me explica a gravidade"), ("ExplicarIntent", "a gravidade"))
-        self.assertEqual(_route_utterance("pesquisa cotação do euro"), ("PesquisarIntent", "cotação do euro"))
-        self.assertEqual(_route_utterance("frase livre qualquer"), ("PerguntarIntent", "frase livre qualquer"))
+        self.assertEqual(
+            _route_utterance("como funciona o sol"),
+            ("ComoIntent", "funciona o sol"),
+        )
+        self.assertEqual(
+            _route_utterance("como"),
+            ("ComoIntent", None),
+        )
+        self.assertEqual(
+            _route_utterance("me explicar a gravidade"),
+            ("ExplicarIntent", "a gravidade"),
+        )
+        self.assertEqual(
+            _route_utterance("pesquisar cotação do euro"),
+            ("PesquisarIntent", "cotação do euro"),
+        )
+        self.assertEqual(
+            _route_utterance("frase livre qualquer"),
+            ("PerguntarIntent", "frase livre qualquer"),
+        )
+        self.assertEqual(
+            _ssml_to_plain_speech(
+                '<voice name="Ricardo">Opa, A &amp; B, '
+                '<alexa:name type="first" personId="amzn1.ask.person.X"/>?</voice>',
+                fallback_name="Thiago",
+            ),
+            "Opa, A & B, Thiago?",
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
             env_file = Path(tmp) / ".env"
-            env_file.write_text('TEST_SIM_VAR="valor_teste"\n# comentario\n', encoding="utf-8")
+            env_file.write_text(
+                'TEST_SIM_VAR="valor_teste"\nTEST_INLINE=low # comentario\n# comentario\n',
+                encoding="utf-8",
+            )
             with patch.dict(os.environ, {}, clear=False):
                 os.environ.pop("TEST_SIM_VAR", None)
+                os.environ.pop("TEST_INLINE", None)
                 _load_dotenv(env_file)
                 self.assertEqual(os.environ.get("TEST_SIM_VAR"), "valor_teste")
+                self.assertEqual(os.environ.get("TEST_INLINE"), "low")
                 os.environ.pop("TEST_SIM_VAR", None)
+                os.environ.pop("TEST_INLINE", None)
 
 
 if __name__ == "__main__":

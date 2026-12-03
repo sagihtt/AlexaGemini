@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import unittest
 import xml.etree.ElementTree as ET
+from collections.abc import Sequence
 
 import tests  # noqa: F401
+
 from src.models import PersonalizedMessage, SpeakerIdentity
 from src.persona import (
     _CLEAR_MESSAGES,
@@ -33,7 +35,7 @@ from src.persona import (
 from src.speech_formatter import render_personalized_card, render_personalized_ssml
 
 
-def _pick_first(options: tuple[PersonalizedMessage, ...] | list[PersonalizedMessage]) -> PersonalizedMessage:
+def _pick_first(options: Sequence[PersonalizedMessage]) -> PersonalizedMessage:
     return options[0]
 
 
@@ -57,22 +59,25 @@ class PersonaTest(unittest.TestCase):
         self.assertIsNone(sanitize_person_id("id com espaco"))
 
     def test_launch_greeting_returns_pure_personalized_messages(self) -> None:
-        greeting, reprompt = build_launch_greeting(chooser=_pick_first)  # type: ignore[arg-type]
-        self.assertEqual(greeting.named_template, "Opa, a Alexa me chamou, precisa de algo, {name}?")
+        greeting, reprompt = build_launch_greeting(chooser=_pick_first)
+        self.assertEqual(
+            greeting.named_template,
+            "Opa, a Alexa me chamou, precisa de algo, {name}?",
+        )
         self.assertEqual(greeting.generic_text, "Opa, a Alexa me chamou, precisa de algo?")
         self.assertIn("{name}", reprompt.named_template)
         self.assertNotIn("{name}", reprompt.generic_text)
 
     def test_handoff_stop_clear_and_static_replies(self) -> None:
-        handoff = build_handoff_to_alexa(chooser=_pick_first)  # type: ignore[arg-type]
+        handoff = build_handoff_to_alexa(chooser=_pick_first)
         self.assertIn("{name}", handoff.named_template)
         self.assertIn("Alexa", handoff.generic_text)
 
-        stop_msg = build_stop_goodbye(chooser=_pick_first)  # type: ignore[arg-type]
+        stop_msg = build_stop_goodbye(chooser=_pick_first)
         self.assertIn("{name}", stop_msg.named_template)
         self.assertIn("Alexa", stop_msg.generic_text)
 
-        cleared, cleared_reprompt = build_clear_history_reply(chooser=_pick_first)  # type: ignore[arg-type]
+        cleared, cleared_reprompt = build_clear_history_reply(chooser=_pick_first)
         self.assertIn("{name}", cleared.named_template)
         self.assertIn("{name}", cleared_reprompt.named_template)
 

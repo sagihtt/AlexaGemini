@@ -21,6 +21,39 @@ INTENT_PREFIXES: dict[str, str] = {
     "PesquisarIntent": "Pesquise ",
 }
 
+INTENT_CARRIER_ALIASES: dict[str, tuple[str, ...]] = {
+    "ComoIntent": ("como",),
+    "OQueIntent": ("o que",),
+    "PorQueIntent": ("por que", "por quê", "porque"),
+    "QuemIntent": ("quem",),
+    "QualIntent": ("qual",),
+    "QuaisIntent": ("quais",),
+    "QuantoIntent": ("quanto",),
+    "QuandoIntent": ("quando",),
+    "OndeIntent": ("onde",),
+    "TraduzirIntent": ("me traduza", "me traduz", "traduza", "traduz", "traduzir"),
+    "ResumirIntent": ("me resuma", "me resume", "resuma", "resume", "resumir"),
+    "ExplicarIntent": (
+        "me explique",
+        "me explica",
+        "me explicar",
+        "explique",
+        "explica",
+        "explicar",
+    ),
+    "PesquisarIntent": (
+        "pesquise",
+        "pesquisa",
+        "pesquisar",
+        "busque",
+        "busca",
+        "buscar",
+        "procure",
+        "procura",
+        "procurar",
+    ),
+}
+
 _WHITESPACE_RE = re.compile(r"\s+")
 
 
@@ -30,7 +63,7 @@ def is_query_intent(intent_name: str) -> bool:
 
 
 def build_user_prompt(intent_name: str, raw_slot_value: str | None) -> str | None:
-    """Reconstrói a pergunta completa evitando duplicação ou palavra isolada."""
+    """Reconstrói a pergunta completa evitando duplicação ou verbo isolado."""
     if not is_query_intent(intent_name) or raw_slot_value is None:
         return None
 
@@ -42,11 +75,15 @@ def build_user_prompt(intent_name: str, raw_slot_value: str | None) -> str | Non
     if not prefix:
         return cleaned
 
-    normalized_prefix = prefix.strip().lower()
     lowered = cleaned.lower()
-    if lowered == normalized_prefix:
-        return None
-    if lowered.startswith(f"{normalized_prefix} "):
-        return cleaned[0].upper() + cleaned[1:]
+    aliases = INTENT_CARRIER_ALIASES.get(intent_name, (prefix.strip().lower(),))
+    for alias in aliases:
+        if lowered == alias:
+            return None
+        if lowered.startswith(f"{alias} "):
+            remainder = cleaned[len(alias) :].strip()
+            if not remainder:
+                return None
+            return f"{prefix}{remainder}"
 
     return f"{prefix}{cleaned}"

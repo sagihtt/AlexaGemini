@@ -8,7 +8,7 @@ import re
 from datetime import datetime, timezone
 from typing import Any
 
-_API_KEY_PATTERN = re.compile(r"AIza[0-9A-Za-z_-]{20,}")
+_API_KEY_PATTERN = re.compile(r"(?:AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z._-]{20,})")
 
 _STANDARD_LOG_ATTRS = frozenset(
     {

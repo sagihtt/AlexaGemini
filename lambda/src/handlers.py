@@ -234,6 +234,8 @@ class GlobalExceptionHandler(AbstractExceptionHandler):
 def build_skill(service: AssistantService, config: AppConfig) -> SkillBuilder:
     """Registra handlers na ordem correta e retorna o builder configurado."""
     sb: SkillBuilder = CustomSkillBuilder(api_client=DefaultApiClient())
+    if config.alexa_skill_id:
+        sb.skill_id = config.alexa_skill_id
     sb.add_request_handler(LaunchRequestHandler(service, config))
     sb.add_request_handler(AskGeminiIntentHandler(service, config))
     sb.add_request_handler(ClearHistoryIntentHandler(service, config))

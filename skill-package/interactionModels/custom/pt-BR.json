@@ -37,12 +37,29 @@
           ],
           "samples": [
             "ei {pergunta}",
+            "e {pergunta}",
             "fala {pergunta}",
+            "fale {pergunta}",
+            "falar {pergunta}",
             "me diz {pergunta}",
+            "me dizer {pergunta}",
+            "dizer {pergunta}",
             "me fala {pergunta}",
+            "me falar {pergunta}",
+            "me conta {pergunta}",
+            "conta {pergunta}",
+            "conte {pergunta}",
+            "contar {pergunta}",
+            "me dá {pergunta}",
+            "me dê {pergunta}",
+            "pode {pergunta}",
+            "pra que {pergunta}",
+            "para que {pergunta}",
             "pergunta {pergunta}",
+            "perguntar {pergunta}",
             "quero saber {pergunta}",
-            "responde {pergunta}"
+            "responde {pergunta}",
+            "responder {pergunta}"
           ]
         },
         {
@@ -55,8 +72,11 @@
           ],
           "samples": [
             "me explica {pergunta}",
+            "me explique {pergunta}",
+            "me explicar {pergunta}",
             "explica {pergunta}",
-            "explique {pergunta}"
+            "explique {pergunta}",
+            "explicar {pergunta}"
           ]
         },
         {
@@ -70,7 +90,13 @@
           "samples": [
             "pesquisa {pergunta}",
             "pesquise {pergunta}",
-            "busca {pergunta}"
+            "pesquisar {pergunta}",
+            "busca {pergunta}",
+            "busque {pergunta}",
+            "buscar {pergunta}",
+            "procura {pergunta}",
+            "procure {pergunta}",
+            "procurar {pergunta}"
           ]
         },
         {
@@ -106,7 +132,8 @@
             }
           ],
           "samples": [
-            "por que {pergunta}"
+            "por que {pergunta}",
+            "porque {pergunta}"
           ]
         },
         {
@@ -191,7 +218,10 @@
           ],
           "samples": [
             "traduz {pergunta}",
-            "traduza {pergunta}"
+            "traduza {pergunta}",
+            "traduzir {pergunta}",
+            "me traduz {pergunta}",
+            "me traduza {pergunta}"
           ]
         },
         {
@@ -204,7 +234,10 @@
           ],
           "samples": [
             "resume {pergunta}",
-            "resuma {pergunta}"
+            "resuma {pergunta}",
+            "resumir {pergunta}",
+            "me resume {pergunta}",
+            "me resuma {pergunta}"
           ]
         },
         {

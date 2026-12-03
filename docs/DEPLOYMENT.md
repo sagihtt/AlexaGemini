@@ -2,8 +2,8 @@
 
 Você tem duas formas de colocar este código na sua conta Amazon. As duas funcionam na Echo Dot 5ª geração em modo privado (**Development**), sem publicar na loja da Alexa.
 
-- **Opção A (Alexa-Hosted Python):** mais rápida pelo navegador, sem precisar criar conta na AWS. Como o painel Alexa-Hosted não exibe variáveis de ambiente de Lambda na interface web, a chave vai no arquivo privado `lambda/local_secrets.py` (ignorado pelo Git).
-- **Opção B (AWS Lambda + ASK CLI v2):** recomendada para chaves API pagas, porque permite guardar `GEMINI_API_KEY` em variáveis de ambiente criptografadas da AWS Lambda ou no Secrets Manager e fazer deploy com um comando.
+- **Opção A (Alexa-Hosted Python, hospedagem 100% gratuita):** mais rápida pelo navegador, sem precisar criar conta nem cadastrar cartão na AWS. Como o painel Alexa-Hosted não exibe variáveis de ambiente de Lambda na interface web, a chave vai no arquivo privado `lambda/local_secrets.py` (ignorado pelo Git).
+- **Opção B (AWS Lambda + ASK CLI v2):** provisiona a infraestrutura via CloudFormation (`infrastructure/cfn-deployer/skill-stack.yaml`) já com `Timeout: 10`, retenção de logs de 14 dias e restrição por `SkillId`.
 
 ---
 
@@ -59,18 +59,12 @@ python scripts/validate_skill.py
 ask deploy
 ```
 
-### 3. Configurar variáveis de ambiente na AWS Lambda
-1. Abra o console da **AWS Lambda** na região `us-east-1` e selecione a função criada pelo `ask deploy`.
-2. Ajuste **Configuration** > **General configuration** > **Timeout** para **10 seconds** (o padrão de 3s derruba chamadas antes do limite da Alexa).
-3. Em **Configuration** > **Environment variables**, adicione ao menos:
-   - `GEMINI_API_KEY`: sua chave paga do Google AI Studio.
-   - `GEMINI_MODEL`: `gemini-4-hydrogen`
-   - `GEMINI_FALLBACK_MODEL`: `gemini-3.1-flash-lite`
-   - `GEMINI_THINKING_LEVEL`: `low`
-   - `GEMINI_ENABLE_GOOGLE_SEARCH`: `true`
-   - `ALEXA_VOICE_NAME`: `Ricardo` (opcional; aceita `Ricardo`, `Camila`, `Vitoria` ou vazio para voz padrão)
-   - `ALEXA_USER_NAME`: seu primeiro nome como reserva caso não libere permissão de perfil (opcional)
-4. No Alexa Developer Console, acesse a aba **Test** da skill e ative o modo **Development**. No app Alexa do celular, autorize **Nome do cliente** nas permissões da skill em **Suas Skills > Dev**.
+### 3. Configurar `GEMINI_API_KEY` na pilha CloudFormation ou Lambda
+O template [`infrastructure/cfn-deployer/skill-stack.yaml`](../infrastructure/cfn-deployer/skill-stack.yaml) já cria a função com **Timeout de 10 segundos**, retenção de 14 dias no CloudWatch Logs e verificação automática de `ALEXA_SKILL_ID`.
+
+1. Para manter a chave persistente entre deploys do CloudFormation, atualize o parâmetro `GeminiApiKey` da stack criada pelo ASK CLI no console do **AWS CloudFormation** (região `us-east-1` > **Update** > **Use current template** > preencha `GeminiApiKey`), ou defina `GEMINI_API_KEY` nas variáveis de ambiente da Lambda caso não vá sobrescrever a stack.
+2. Opcionalmente, para que o próprio Gemini também adapte o conteúdo das respostas ao perfil de voz de cada pessoa da casa (`personId`), preencha `ALEXA_PERSON_PROFILES` (por exemplo: `amzn1.ask.person.ID1=Thiago: prefere respostas técnicas;amzn1.ask.person.ID2=Maria: explicações diretas`) ou `PERSON_PROFILES` em `lambda/local_secrets.py`. O `personId` de cada voz aparece nos logs JSON ao falar com a Echo Dot.
+3. No Alexa Developer Console, acesse a aba **Test** da skill e ative o modo **Development**. No app Alexa do celular, autorize **Personalização de skills** e **Nome do cliente** nas permissões da skill em **Suas Skills > Dev**.
 
 ---
 

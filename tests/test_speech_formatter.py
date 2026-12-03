@@ -6,6 +6,7 @@ import unittest
 import xml.etree.ElementTree as ET
 
 import tests  # noqa: F401
+
 from src.models import GroundingSource, PersonalizedMessage, SpeakerIdentity
 from src.speech_formatter import (
     format_for_alexa_speech,
@@ -21,27 +22,34 @@ from src.speech_formatter import (
 
 
 class SpeechFormatterTest(unittest.TestCase):
-    def test_strip_markdown_removes_formatting_links_and_emojis(self) -> None:
+    def test_strip_markdown_removes_code_blocks_links_flags_and_orphan_parens(self) -> None:
         raw = (
-            "## Resumo 🚀\n"
+            "## Resumo 🚀 🇧🇷 ⏰\n"
             "> Nota importante\n"
-            "- **Item 1:** Veja [este guia](https://example.com) e visite https://google.com.\n"
+            "- **Item 1:** Veja [este guia](https://example.com) (https://google.com).\n"
             "1. Use `python3` no terminal.\n"
-            "```python\nprint('oi')\n```"
+            "```python\ndef segredo():\n    return 42\n```"
         )
         cleaned = strip_markdown(raw)
         self.assertNotIn("##", cleaned)
         self.assertNotIn("> ", cleaned)
         self.assertNotIn("**", cleaned)
         self.assertNotIn("🚀", cleaned)
+        self.assertNotIn("🇧🇷", cleaned)
+        self.assertNotIn("⏰", cleaned)
         self.assertNotIn("https://", cleaned)
+        self.assertNotIn("()", cleaned)
         self.assertNotIn("`", cleaned)
+        self.assertNotIn("def segredo", cleaned)
         self.assertIn("Nota importante", cleaned)
         self.assertIn("Item 1: Veja este guia", cleaned)
         self.assertIn("Use python3 no terminal.", cleaned)
 
     def test_truncate_smart_prefers_sentence_boundary(self) -> None:
-        text = "Primeira frase completa. Segunda frase também cabe aqui. Terceira frase passa do limite."
+        text = (
+            "Primeira frase completa. Segunda frase também cabe aqui. "
+            "Terceira frase passa do limite."
+        )
         truncated = truncate_smart(text, max_chars=58)
         self.assertEqual(truncated, "Primeira frase completa. Segunda frase também cabe aqui.")
 
@@ -58,7 +66,10 @@ class SpeechFormatterTest(unittest.TestCase):
         self.assertTrue(truncated.endswith("."))
 
     def test_truncate_smart_falls_back_to_word_boundary(self) -> None:
-        text = "uma sequência muito longa de palavras contínuas sem nenhuma pontuação no meio do texto"
+        text = (
+            "uma sequência muito longa de palavras contínuas "
+            "sem nenhuma pontuação no meio do texto"
+        )
         truncated = truncate_smart(text, max_chars=40)
         self.assertLessEqual(len(truncated), 40)
         self.assertTrue(truncated.endswith("."))
@@ -77,7 +88,8 @@ class SpeechFormatterTest(unittest.TestCase):
         self.assertEqual(wrap_ssml_voice("Texto puro", ""), "Texto puro")
 
         with_speak = wrap_ssml_speak(wrapped)
-        self.assertEqual(with_speak, '<speak><voice name="Ricardo">A &amp; B &gt; C</voice></speak>')
+        expected_speak = '<speak><voice name="Ricardo">A &amp; B &gt; C</voice></speak>'
+        self.assertEqual(with_speak, expected_speak)
         self.assertEqual(wrap_ssml_speak(with_speak), with_speak)
         self.assertEqual(wrap_ssml_speak("   "), "")
 
@@ -99,7 +111,8 @@ class SpeechFormatterTest(unittest.TestCase):
             '<voice name="Ricardo">Opa, A &amp; B chamou, precisa de algo, '
             '<alexa:name type="first" personId="amzn1.ask.person.ABC123"/>?</voice>',
         )
-        root = ET.fromstring(f'<speak xmlns:alexa="https://developer.amazon.com/alexa">{ssml}</speak>')
+        xml_doc = f'<speak xmlns:alexa="https://developer.amazon.com/alexa">{ssml}</speak>'
+        root = ET.fromstring(xml_doc)
         voice_el = root.find("voice")
         self.assertIsNotNone(voice_el)
         assert voice_el is not None
@@ -127,7 +140,7 @@ class SpeechFormatterTest(unittest.TestCase):
             '<voice name="Ricardo">Opa, A &amp; B chamou, precisa de algo?</voice>',
         )
 
-    def test_format_for_card_deduplicates_sources_and_limits_to_three(self) -> None:
+    def test_format_for_card_preserves_tilde_and_snake_case_and_caps_max_chars(self) -> None:
         sources = [
             GroundingSource(title="Fonte 1", uri="https://a.example"),
             GroundingSource(title="Fonte 1 duplicada", uri="https://a.example"),
@@ -135,12 +148,19 @@ class SpeechFormatterTest(unittest.TestCase):
             GroundingSource(title="Fonte 3", uri="https://c.example"),
             GroundingSource(title="Fonte 4", uri="https://d.example"),
         ]
-        card = format_for_card("Texto **limpo**.\n\nSegundo parágrafo.", sources=sources)
-        self.assertIn("Texto limpo.", card)
+        card = format_for_card(
+            "Texto **limpo** leva ~15 min usando GEMINI_API_KEY.\n\nSegundo parágrafo.",
+            sources=sources,
+        )
+        self.assertIn("Texto limpo leva ~15 min usando GEMINI_API_KEY.", card)
         self.assertIn("Fontes:", card)
         self.assertIn("Fonte 1 (https://a.example)", card)
         self.assertIn("Fonte 3 (https://c.example)", card)
         self.assertNotIn("Fonte 4", card)
+
+        long_card = format_for_card("x" * 500, sources=sources[:1], max_chars=200)
+        self.assertLessEqual(len(long_card), 200)
+        self.assertIn("Fontes:", long_card)
 
 
 if __name__ == "__main__":

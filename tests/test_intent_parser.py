@@ -5,6 +5,7 @@ from __future__ import annotations
 import unittest
 
 import tests  # noqa: F401
+
 from src.intent_parser import INTENT_PREFIXES, build_user_prompt, is_query_intent
 
 
@@ -51,13 +52,29 @@ class IntentParserTest(unittest.TestCase):
                     expected[intent_name],
                 )
 
-    def test_avoids_duplicating_prefix_when_user_repeats_it(self) -> None:
+    def test_avoids_duplicating_prefix_across_conjugations_and_infinitives(self) -> None:
         self.assertEqual(build_user_prompt("ComoIntent", "como fazer café"), "Como fazer café")
         self.assertEqual(build_user_prompt("OQueIntent", "o que é RNA"), "O que é RNA")
+        self.assertEqual(build_user_prompt("ExplicarIntent", "explica o motor"), "Explique o motor")
+        self.assertEqual(
+            build_user_prompt("ResumirIntent", "resumir a história do Brasil"),
+            "Resuma a história do Brasil",
+        )
+        self.assertEqual(
+            build_user_prompt("TraduzirIntent", "traduzir obrigado"),
+            "Traduza obrigado",
+        )
+        self.assertEqual(
+            build_user_prompt("PesquisarIntent", "buscar preço do ouro"),
+            "Pesquise preço do ouro",
+        )
 
     def test_rejects_single_word_prefix_and_empty_or_non_query_intents(self) -> None:
         self.assertIsNone(build_user_prompt("ComoIntent", "como"))
         self.assertIsNone(build_user_prompt("OQueIntent", "o que"))
+        self.assertIsNone(build_user_prompt("ExplicarIntent", "explica"))
+        self.assertIsNone(build_user_prompt("ResumirIntent", "resumir"))
+        self.assertIsNone(build_user_prompt("PesquisarIntent", "busca"))
         self.assertFalse(is_query_intent("AMAZON.StopIntent"))
         self.assertIsNone(build_user_prompt("AMAZON.StopIntent", "qualquer coisa"))
         self.assertIsNone(build_user_prompt("ComoIntent", None))

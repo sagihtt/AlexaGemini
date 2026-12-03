@@ -24,17 +24,86 @@ REQUIRED_BUILTIN_INTENTS = frozenset(
         "AMAZON.RepeatIntent",
     }
 )
+REQUIRED_PERMISSIONS = frozenset(
+    {
+        "alexa::person_id:read",
+        "alexa::profile:given_name:read",
+    }
+)
 ALLOWED_SLOTLESS_CUSTOM_INTENTS = frozenset(
     {"LimparContextoIntent", "DevolverAlexaIntent"}
 )
 _INVOCATION_RE = re.compile(r"^[a-záàâãéêíóôõúç]+(?:\s+[a-záàâãéêíóôõúç]+)+$")
 
 
+def _validate_example_phrases(
+    examples: list[str],
+    invocation: str,
+    carrier_prefixes: list[str],
+    exact_utterances: set[str],
+) -> list[str]:
+    """Garante que cada frase de exemplo do manifesto case com a invocação e o modelo."""
+    errors: list[str] = []
+    inv = invocation.strip().lower()
+    if not inv:
+        return errors
+
+    launch_forms = {
+        f"alexa, abrir {inv}",
+        f"alexa, abra {inv}",
+        f"alexa, abre {inv}",
+        f"alexa, abrir o {inv}",
+        f"alexa, abra o {inv}",
+        f"alexa, iniciar {inv}",
+    }
+    one_shot_connectors = (
+        f"alexa, pergunte ao {inv} ",
+        f"alexa, pergunta ao {inv} ",
+        f"alexa, peça ao {inv} para ",
+        f"alexa, peça para o {inv} ",
+        f"alexa, diga ao {inv} para ",
+        f"alexa, fale com o {inv} para ",
+    )
+
+    for raw in examples:
+        if not isinstance(raw, str) or not raw.strip():
+            errors.append("skill.json: frase vazia em pt-BR.examplePhrases.")
+            continue
+        norm = " ".join(raw.strip().lower().split())
+        if inv not in norm:
+            errors.append(
+                f"skill.json: examplePhrase {raw!r} não contém invocationName {invocation!r}."
+            )
+            continue
+        if norm in launch_forms:
+            continue
+
+        tail: str | None = None
+        for conn in one_shot_connectors:
+            if norm.startswith(conn):
+                tail = norm[len(conn) :].strip()
+                break
+
+        if tail is None:
+            continue
+
+        matches_slotless = tail in exact_utterances
+        matches_query = any(tail.startswith(f"{carrier} ") for carrier in carrier_prefixes)
+        if not (matches_slotless or matches_query):
+            errors.append(
+                f"skill.json: trecho {tail!r} de examplePhrase {raw!r} "
+                "não casa com nenhuma sample utterance em pt-BR.json."
+            )
+
+    return errors
+
+
 def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
-    """Retorna lista de erros encontrados em skill.json e pt-BR.json."""
+    """Retorna lista de erros encontrados em skill.json, ask-resources.json e pt-BR.json."""
     errors: list[str] = []
     skill_path = repo_root / "skill-package" / "skill.json"
     model_path = repo_root / "skill-package" / "interactionModels" / "custom" / "pt-BR.json"
+    ask_res_path = repo_root / "ask-resources.json"
 
     if not skill_path.is_file():
         return [f"Arquivo ausente: {skill_path}"]
@@ -51,28 +120,56 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
     except json.JSONDecodeError as exc:
         return [f"JSON inválido em pt-BR.json: {exc}"]
 
+    if ask_res_path.is_file():
+        try:
+            ask_data = json.loads(ask_res_path.read_text(encoding="utf-8"))
+            infra = (
+                ask_data.get("profiles", {})
+                .get("default", {})
+                .get("skillInfrastructure", {})
+            )
+            if infra.get("type") == "@ask-cli/cfn-deployer":
+                tpl_rel = infra.get("userConfig", {}).get("templatePath", "")
+                if not tpl_rel or not (repo_root / tpl_rel).is_file():
+                    errors.append(
+                        "ask-resources.json: templatePath ausente ou arquivo inexistente "
+                        "para @ask-cli/cfn-deployer."
+                    )
+        except json.JSONDecodeError as exc:
+            errors.append(f"JSON inválido em ask-resources.json: {exc}")
+
     locales = (
         skill_data.get("manifest", {})
         .get("publishingInformation", {})
         .get("locales", {})
     )
     pt_br = locales.get("pt-BR")
+    examples: list[str] = []
     if not isinstance(pt_br, dict):
-        errors.append("skill.json: locale 'pt-BR' ausente em manifest.publishingInformation.locales.")
+        errors.append(
+            "skill.json: locale 'pt-BR' ausente em manifest.publishingInformation.locales."
+        )
     else:
         for field in ("name", "summary", "description"):
             if not isinstance(pt_br.get(field), str) or not pt_br[field].strip():
                 errors.append(f"skill.json: campo pt-BR.{field} vazio ou ausente.")
-        examples = pt_br.get("examplePhrases")
-        if not isinstance(examples, list) or not examples:
+        raw_examples = pt_br.get("examplePhrases")
+        if not isinstance(raw_examples, list) or not raw_examples:
             errors.append("skill.json: pt-BR.examplePhrases precisa ter ao menos um exemplo.")
+        else:
+            examples = raw_examples
 
     raw_permissions = skill_data.get("manifest", {}).get("permissions", [])
     permission_names = {
-        p.get("name") for p in raw_permissions if isinstance(p, dict) and isinstance(p.get("name"), str)
+        p.get("name")
+        for p in raw_permissions
+        if isinstance(p, dict) and isinstance(p.get("name"), str)
     }
-    if "alexa::person_id:read" not in permission_names:
-        errors.append("skill.json: permissão 'alexa::person_id:read' ausente em manifest.permissions.")
+    for req_perm in sorted(REQUIRED_PERMISSIONS):
+        if req_perm not in permission_names:
+            errors.append(
+                f"skill.json: permissão '{req_perm}' ausente em manifest.permissions."
+            )
 
     lang_model = model_data.get("interactionModel", {}).get("languageModel", {})
     invocation = lang_model.get("invocationName", "")
@@ -89,6 +186,8 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
 
     seen_intents: set[str] = set()
     seen_samples: dict[str, str] = {}
+    carrier_prefixes: list[str] = []
+    exact_utterances: set[str] = set()
 
     for intent in intents:
         if not isinstance(intent, dict):
@@ -111,11 +210,13 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
             normalized = sample.strip().lower()
             if normalized.startswith("alexa ") or normalized == "alexa":
                 errors.append(
-                    f"pt-BR.json: utterance {sample!r} em {name} não deve começar com a wake word 'alexa'."
+                    f"pt-BR.json: utterance {sample!r} em {name} "
+                    "não deve começar com a wake word 'alexa'."
                 )
             if normalized in seen_samples:
+                prev_intent = seen_samples[normalized]
                 errors.append(
-                    f"pt-BR.json: utterance duplicada {sample!r} entre {seen_samples[normalized]} e {name}."
+                    f"pt-BR.json: utterance duplicada {sample!r} entre {prev_intent} e {name}."
                 )
             else:
                 seen_samples[normalized] = name
@@ -126,11 +227,14 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
         if name in ALLOWED_SLOTLESS_CUSTOM_INTENTS:
             if not samples:
                 errors.append(f"pt-BR.json: {name} precisa de ao menos uma sample utterance.")
+            for sample in samples:
+                exact_utterances.add(sample.strip().lower())
             continue
 
         if name not in INTENT_PREFIXES:
             errors.append(
-                f"pt-BR.json: intent customizado '{name}' não existe em INTENT_PREFIXES nem em ALLOWED_SLOTLESS_CUSTOM_INTENTS."
+                f"pt-BR.json: intent customizado '{name}' não existe em INTENT_PREFIXES "
+                "nem em ALLOWED_SLOTLESS_CUSTOM_INTENTS."
             )
             continue
 
@@ -138,11 +242,14 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
         search_slots = [
             s
             for s in slots
-            if isinstance(s, dict) and s.get("name") == "pergunta" and s.get("type") == "AMAZON.SearchQuery"
+            if isinstance(s, dict)
+            and s.get("name") == "pergunta"
+            and s.get("type") == "AMAZON.SearchQuery"
         ]
         if len(search_slots) != 1:
             errors.append(
-                f"pt-BR.json: {name} deve definir exatamente um slot 'pergunta' do tipo AMAZON.SearchQuery."
+                f"pt-BR.json: {name} deve definir exatamente um slot 'pergunta' "
+                "do tipo AMAZON.SearchQuery."
             )
 
         if not samples:
@@ -150,21 +257,31 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
 
         for sample in samples:
             if "{pergunta}" not in sample:
-                errors.append(f"pt-BR.json: utterance {sample!r} em {name} precisa conter '{{pergunta}}'.")
-            carrier = sample.replace("{pergunta}", "").strip()
+                errors.append(
+                    f"pt-BR.json: utterance {sample!r} em {name} precisa conter '{{pergunta}}'."
+                )
+            carrier = sample.replace("{pergunta}", "").strip().lower()
             if not carrier:
                 errors.append(
-                    f"pt-BR.json: utterance {sample!r} em {name} usa AMAZON.SearchQuery sem palavra de contexto."
+                    f"pt-BR.json: utterance {sample!r} em {name} "
+                    "usa AMAZON.SearchQuery sem palavra de contexto."
                 )
+            else:
+                carrier_prefixes.append(carrier)
 
     missing_builtins = REQUIRED_BUILTIN_INTENTS - seen_intents
     if missing_builtins:
-        errors.append(f"pt-BR.json: intents nativos obrigatórios ausentes: {sorted(missing_builtins)}.")
+        missing_list = sorted(missing_builtins)
+        errors.append(f"pt-BR.json: intents nativos obrigatórios ausentes: {missing_list}.")
 
     missing_query_intents = set(INTENT_PREFIXES) - seen_intents
     if missing_query_intents:
-        errors.append(
-            f"pt-BR.json: intents do Python ausentes no modelo de voz: {sorted(missing_query_intents)}."
+        missing_q = sorted(missing_query_intents)
+        errors.append(f"pt-BR.json: intents do Python ausentes no modelo de voz: {missing_q}.")
+
+    if examples and isinstance(invocation, str):
+        errors.extend(
+            _validate_example_phrases(examples, invocation, carrier_prefixes, exact_utterances)
         )
 
     return errors
@@ -182,7 +299,7 @@ def main() -> int:
         return 1
 
     print(
-        f"OK: skill.json e pt-BR.json validados com sucesso "
+        f"OK: skill.json, ask-resources.json e pt-BR.json validados com sucesso "
         f"({len(INTENT_PREFIXES)} intents de pergunta + controle sincronizados)."
     )
     return 0

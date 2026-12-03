@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 from src.config import AppConfig
@@ -12,6 +13,8 @@ from src.persona import sanitize_person_id, sanitize_user_name
 logger = logging.getLogger("alexa_gemini.profile")
 
 ACCOUNT_NAME_SESSION_KEY = "account_given_name"
+LAST_LOGGED_PERSON_KEY = "last_logged_person_id"
+_NOTE_SAFE_RE = re.compile(r"[^\w\sÀ-ÿ,.;:()'-]")
 
 
 def _extract_person_id(handler_input: Any) -> str | None:
@@ -23,6 +26,18 @@ def _extract_person_id(handler_input: Any) -> str | None:
         return None
     raw_id = getattr(person, "person_id", None) or getattr(person, "personId", None)
     return sanitize_person_id(raw_id)
+
+
+def _parse_mapped_profile(raw_profile: str | None) -> tuple[str | None, str | None]:
+    if not raw_profile:
+        return None, None
+    if ":" in raw_profile:
+        name_part, note_part = raw_profile.split(":", 1)
+    else:
+        name_part, note_part = raw_profile, ""
+    display_name = sanitize_user_name(name_part)
+    cleaned_note = " ".join(_NOTE_SAFE_RE.sub("", note_part).split()).strip()[:160]
+    return display_name, (cleaned_note or None)
 
 
 def _get_ups_client(handler_input: Any) -> Any | None:
@@ -49,7 +64,20 @@ def resolve_speaker(
     """Identifica quem fala via Voice ID ao vivo ou nome da conta em cache."""
     person_id = _extract_person_id(handler_input)
     if person_id:
-        return SpeakerIdentity(person_id=person_id)
+        mapped_name, mapped_note = _parse_mapped_profile(
+            config.get_person_profile_raw(person_id)
+        )
+        if session_attributes.get(LAST_LOGGED_PERSON_KEY) != person_id:
+            session_attributes[LAST_LOGGED_PERSON_KEY] = person_id
+            logger.info(
+                "Falante reconhecido via Alexa Voice ID.",
+                extra={"person_id": person_id, "mapped_profile": bool(mapped_name)},
+            )
+        return SpeakerIdentity(
+            display_name=mapped_name,
+            person_id=person_id,
+            profile_note=mapped_note,
+        )
 
     if ACCOUNT_NAME_SESSION_KEY in session_attributes:
         cached = sanitize_user_name(session_attributes.get(ACCOUNT_NAME_SESSION_KEY))

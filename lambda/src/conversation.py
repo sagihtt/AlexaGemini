@@ -16,6 +16,25 @@ def _serialized_size_bytes(obj: Any) -> int:
     return len(json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
 
+def _fit_single_turn_to_budget(turn: Turn, max_bytes: int) -> list[Turn]:
+    """Reduz um único turno isolado caso exceda o limite de bytes disponível."""
+    if max_bytes < 64:
+        return []
+    max_chars = max(16, (max_bytes - 48) // 2)
+    candidate = [Turn(role=turn.role, text=turn.text[:max_chars])]
+    while (
+        _serialized_size_bytes([t.to_session_dict() for t in candidate]) > max_bytes
+        and len(candidate[0].text) > 16
+    ):
+        half = max(16, len(candidate[0].text) // 2)
+        candidate = [Turn(role=turn.role, text=candidate[0].text[:half])]
+    return (
+        candidate
+        if _serialized_size_bytes([t.to_session_dict() for t in candidate]) <= max_bytes
+        else []
+    )
+
+
 def _fit_single_pair_to_budget(user_text: str, model_text: str, max_bytes: int) -> list[Turn]:
     """Reduz um único par de turnos caso exceda o limite de bytes disponível."""
     if max_bytes < 96:
@@ -60,31 +79,51 @@ class ConversationManager:
         return turns
 
     def _enforce_total_session_budget(self, session_attributes: dict[str, Any]) -> list[Turn]:
-        """Poda histórico e cartão caso o dicionário completo da sessão exceda o orçamento."""
+        """Poda histórico, cartão e última fala se a sessão exceder o orçamento."""
         turns = self.get_history(session_attributes)
         if turns and turns[0].role != "user":
             turns = turns[1:]
             session_attributes[HISTORY_KEY] = [t.to_session_dict() for t in turns]
 
-        while len(turns) > 2 and _serialized_size_bytes(session_attributes) > self._max_session_bytes:
+        while (
+            len(turns) > 2
+            and _serialized_size_bytes(session_attributes) > self._max_session_bytes
+        ):
             turns = turns[2:]
             session_attributes[HISTORY_KEY] = [t.to_session_dict() for t in turns]
 
         if turns and _serialized_size_bytes(session_attributes) > self._max_session_bytes:
             without_history = {k: v for k, v in session_attributes.items() if k != HISTORY_KEY}
-            available_for_history = self._max_session_bytes - _serialized_size_bytes(without_history) - 32
-            turns = _fit_single_pair_to_budget(
-                turns[-2].text if len(turns) >= 2 else turns[0].text,
-                turns[-1].text,
-                available_for_history,
+            available_for_history = (
+                self._max_session_bytes - _serialized_size_bytes(without_history) - 32
             )
+            if len(turns) >= 2:
+                turns = _fit_single_pair_to_budget(
+                    turns[-2].text,
+                    turns[-1].text,
+                    available_for_history,
+                )
+            else:
+                turns = _fit_single_turn_to_budget(turns[0], available_for_history)
             session_attributes[HISTORY_KEY] = [t.to_session_dict() for t in turns]
 
         card = session_attributes.get(LAST_CARD_KEY)
-        if isinstance(card, str) and _serialized_size_bytes(session_attributes) > self._max_session_bytes:
-            while len(card) > 32 and _serialized_size_bytes(session_attributes) > self._max_session_bytes:
+        if (
+            isinstance(card, str)
+            and _serialized_size_bytes(session_attributes) > self._max_session_bytes
+        ):
+            while (
+                len(card) > 32
+                and _serialized_size_bytes(session_attributes) > self._max_session_bytes
+            ):
                 card = card[: max(32, len(card) // 2)]
                 session_attributes[LAST_CARD_KEY] = card
+
+        if _serialized_size_bytes(session_attributes) > self._max_session_bytes:
+            session_attributes.pop(LAST_CARD_KEY, None)
+
+        if _serialized_size_bytes(session_attributes) > self._max_session_bytes:
+            session_attributes.pop(LAST_SPEECH_KEY, None)
 
         return turns
 
@@ -133,7 +172,8 @@ class ConversationManager:
         speech = session_attributes.get(LAST_SPEECH_KEY)
         card_content = session_attributes.get(LAST_CARD_KEY)
         if isinstance(speech, str) and speech.strip():
-            card = card_content if isinstance(card_content, str) and card_content.strip() else speech
+            has_card = isinstance(card_content, str) and card_content.strip()
+            card = card_content if has_card else speech
             return speech, card
         return None
 

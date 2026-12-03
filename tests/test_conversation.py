@@ -6,6 +6,7 @@ import json
 import unittest
 
 import tests  # noqa: F401
+
 from src.conversation import HISTORY_KEY, ConversationManager
 
 
@@ -36,6 +37,17 @@ class ConversationManagerTest(unittest.TestCase):
         total_bytes = len(json.dumps(session, ensure_ascii=False).encode("utf-8"))
         self.assertLessEqual(total_bytes, 450)
         self.assertIsNotNone(manager.get_last_reply(session))
+
+    def test_single_user_turn_is_not_duplicated_as_model_and_huge_speech_is_dropped(self) -> None:
+        manager = ConversationManager(max_turns=6, max_session_bytes=300)
+        session: dict = {HISTORY_KEY: [{"role": "user", "text": "Pergunta longa " * 20}]}
+        manager.save_last_reply(session, "<voice>" + ("a" * 500) + "</voice>", "Card")
+
+        history = manager.get_history(session)
+        self.assertTrue(all(t.role == "user" for t in history))
+        total_bytes = len(json.dumps(session, ensure_ascii=False).encode("utf-8"))
+        self.assertLessEqual(total_bytes, 300)
+        self.assertIsNone(manager.get_last_reply(session))
 
     def test_ignores_malformed_session_entries(self) -> None:
         manager = ConversationManager()

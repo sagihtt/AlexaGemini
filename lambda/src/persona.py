@@ -91,8 +91,14 @@ _EMPTY_SLOT_MESSAGE = PersonalizedMessage(
 )
 
 _TIMEOUT_MESSAGE = PersonalizedMessage(
-    "Demorei demais pensando, {name}, e a Alexa já tá me apressando. Tenta perguntar de um jeito mais curto?",
-    "Demorei demais pensando e a Alexa já tá me apressando. Tenta perguntar de um jeito mais curto?",
+    (
+        "Demorei demais pensando, {name}, e a Alexa já tá me apressando. "
+        "Tenta perguntar de um jeito mais curto?"
+    ),
+    (
+        "Demorei demais pensando e a Alexa já tá me apressando. "
+        "Tenta perguntar de um jeito mais curto?"
+    ),
 )
 
 _REPROMPTS = (
@@ -169,14 +175,18 @@ def build_timeout_reply() -> PersonalizedMessage:
 def build_help_reply() -> str:
     """Explica os comandos principais em tom conversacional."""
     return (
-        "Pode perguntar qualquer coisa começando com como, o que, por que, quem, explica, pesquisa ou me diz. "
+        "Pode perguntar qualquer coisa começando com como, o que, por que, quem, "
+        "explica, pesquisa ou me diz. "
         "Para devolver pra Alexa, diga chama ela, chame a Alexa ou parar."
     )
 
 
 def build_fallback_reply() -> str:
     """Orienta quando o modelo de voz da Alexa não casa com nenhum intent."""
-    return "A Alexa me passou meio cortado e não captei direito. Tenta começar com como, o que ou me diz."
+    return (
+        "A Alexa me passou meio cortado e não captei direito. "
+        "Tenta começar com como, o que ou me diz."
+    )
 
 
 def build_rate_limit_reply() -> str:
@@ -186,7 +196,10 @@ def build_rate_limit_reply() -> str:
 
 def build_auth_error_reply() -> str:
     """Resposta amigável para falha de chave ou permissão na API."""
-    return "A chave da API do Gemini foi recusada ou está sem permissão. Vale conferir no Google AI Studio."
+    return (
+        "A chave da API do Gemini foi recusada ou está sem permissão. "
+        "Vale conferir no Google AI Studio."
+    )
 
 
 def build_blocked_error_reply() -> str:

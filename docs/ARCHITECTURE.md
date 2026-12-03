@@ -65,7 +65,7 @@ sequenceDiagram
     Alexa->>Handler: IntentRequest(ComoIntent, pergunta="funciona um motor eletrico")
     Handler->>Service: handle_query("ComoIntent", slot, session)
     Service->>Client: generate_reply("Como funciona um motor eletrico", history)
-    Client->>Primary: POST generateContent (timeout <= 5.5s, thinking=low, google_search)
+    Client->>Primary: POST generateContent (timeout <= 4.8s, thinking=low, google_search)
 
     alt Sucesso no modelo principal
         Primary-->>Client: HTTP 200 (texto + groundingChunks + usageMetadata)
@@ -89,9 +89,9 @@ sequenceDiagram
 - **Decisão:** Implementar o cliente REST diretamente com `urllib.request` e `json` atrás do protocolo `HttpTransport`.
 - **Consequência:** `requirements.txt` mantém apenas `ask-sdk-core>=1.19.0`, o cold start da Lambda diminui e todos os testes de cliente e fluxo rodam offline sem instalar pacotes de terceiros.
 
-### ADR-02: Orçamento rígido de tempo (`6.8s`) + Fallback simplificado
+### ADR-02: Orçamento rígido de tempo (`7.2s`) + Fallback simplificado
 - **Contexto:** A plataforma Alexa encerra a skill com erro se não receber resposta em 8 segundos.
-- **Decisão:** `GeminiClient` calcula um deadline único de `6.8s` (configurável até `7.5s`), limita a primeira tentativa a `5.5s` e, caso ocorra falha recuperável com pelo menos `1.8s` livres, aciona `gemini-3.1-flash-lite` sem busca nem raciocínio.
+- **Decisão:** `GeminiClient` calcula um deadline único de `7.2s` (configurável até `7.5s`), limita a primeira tentativa a `4.8s` e, caso ocorra falha recuperável ou timeout (incluindo o tempo de handshake TCP/TLS) com pelo menos `1.6s` livres, aciona `gemini-3.1-flash-lite` sem busca nem raciocínio.
 - **Consequência:** Evita quedas abruptas por timeout na caixinha de som mesmo em momentos de oscilação da API.
 
 ### ADR-03: Poda dupla de histórico (turnos e bytes)

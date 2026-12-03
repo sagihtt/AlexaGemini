@@ -9,18 +9,28 @@ from xml.sax.saxutils import escape
 from src.models import GroundingSource, PersonalizedMessage, SpeakerIdentity
 from src.persona import sanitize_person_id, sanitize_user_name
 
+MAX_ALEXA_CARD_CHARS = 7500
+
+_CODE_BLOCK_RE = re.compile(r"```[\s\S]*?```")
 _FENCE_RE = re.compile(r"```[a-zA-Z0-9_+-]*\n?")
+_MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\((https?://[^)]+)\)")
 _MD_LINK_RE = re.compile(r"\[([^\]]+)\]\((https?://[^)]+)\)")
-_URL_RE = re.compile(r"https?://\S+")
+_URL_RE = re.compile(r"https?://[^\s)]+")
+_EMPTY_PARENS_RE = re.compile(r"\(\s*\)")
 _HEADING_RE = re.compile(r"^\s{0,3}#{1,6}\s*", re.MULTILINE)
 _BLOCKQUOTE_RE = re.compile(r"^\s*>\s?", re.MULTILINE)
 _LIST_PREFIX_RE = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+", re.MULTILINE)
-_INLINE_MD_RE = re.compile(r"[*_`~]")
+_PAIRED_MD_RE = re.compile(r"(\*\*|__|~~)(.+?)\1|(?<!\w)(\*|_)(.+?)\3(?!\w)|`([^`]+)`")
+_STRAY_MD_SPEECH_RE = re.compile(r"[*`]")
 _EMOJI_RE = re.compile(
     "["
+    "\U0001F1E6-\U0001F1FF"
     "\U0001F300-\U0001FAFF"
+    "\U00002300-\U000023FF"
     "\U00002600-\U000027BF"
+    "\U00002B00-\U00002BFF"
     "\U0000FE0F"
+    "\U0000200D"
     "]+",
     flags=re.UNICODE,
 )
@@ -54,14 +64,34 @@ _ABBREVIATIONS = frozenset(
 )
 
 
-def _clean_markdown_text(text: str, *, preserve_newlines: bool) -> str:
-    cleaned = _MD_LINK_RE.sub(r"\1", text)
+def _strip_paired_markdown(text: str) -> str:
+    previous = None
+    current = text
+    while previous != current:
+        previous = current
+        current = _PAIRED_MD_RE.sub(
+            lambda m: m.group(2) or m.group(4) or m.group(5) or "",
+            current,
+        )
+    return current
+
+
+def _clean_markdown_text(
+    text: str,
+    *,
+    preserve_newlines: bool,
+    drop_code_blocks: bool,
+) -> str:
+    cleaned = _CODE_BLOCK_RE.sub(" ", text) if drop_code_blocks else _FENCE_RE.sub("", text)
+    cleaned = _MD_IMAGE_RE.sub(r"\1", cleaned)
+    cleaned = _MD_LINK_RE.sub(r"\1", cleaned)
     cleaned = _URL_RE.sub("", cleaned)
-    cleaned = _FENCE_RE.sub("", cleaned)
+    cleaned = _EMPTY_PARENS_RE.sub("", cleaned)
     cleaned = _HEADING_RE.sub("", cleaned)
     cleaned = _BLOCKQUOTE_RE.sub("", cleaned)
     cleaned = _LIST_PREFIX_RE.sub("", cleaned)
-    cleaned = _INLINE_MD_RE.sub("", cleaned)
+    cleaned = _strip_paired_markdown(cleaned)
+    cleaned = _STRAY_MD_SPEECH_RE.sub("", cleaned)
     cleaned = _EMOJI_RE.sub("", cleaned)
 
     if preserve_newlines:
@@ -73,8 +103,8 @@ def _clean_markdown_text(text: str, *, preserve_newlines: bool) -> str:
 
 
 def strip_markdown(text: str) -> str:
-    """Remove marcações visuais, URLs e emojis para leitura limpa em voz."""
-    return _clean_markdown_text(text, preserve_newlines=False)
+    """Remove marcações visuais, blocos de código, URLs e emojis para leitura em voz."""
+    return _clean_markdown_text(text, preserve_newlines=False, drop_code_blocks=True)
 
 
 def _is_sentence_boundary(text: str, index: int) -> bool:
@@ -186,7 +216,8 @@ def render_personalized_card(
     """Renderiza texto simples para SimpleCard sem tags SSML nem <alexa:name>."""
     display_name = sanitize_user_name(speaker.display_name) if speaker else None
     if display_name:
-        return _ALL_WHITESPACE_RE.sub(" ", message.named_template.format(name=display_name)).strip()
+        rendered = message.named_template.format(name=display_name)
+        return _ALL_WHITESPACE_RE.sub(" ", rendered).strip()
     return _ALL_WHITESPACE_RE.sub(" ", message.generic_text).strip()
 
 
@@ -202,9 +233,13 @@ def format_for_alexa_speech(text: str, max_chars: int = 650, voice_name: str = "
     return wrap_ssml_voice(escape(shortened), voice_name=voice_name)
 
 
-def format_for_card(text: str, sources: Sequence[GroundingSource] = ()) -> str:
-    """Formata o texto completo e as fontes citadas para exibição no app Alexa."""
-    body = _clean_markdown_text(text, preserve_newlines=True)
+def format_for_card(
+    text: str,
+    sources: Sequence[GroundingSource] = (),
+    max_chars: int = MAX_ALEXA_CARD_CHARS,
+) -> str:
+    """Formata o texto e até 3 fontes citadas respeitando o teto do app Alexa."""
+    body = _clean_markdown_text(text, preserve_newlines=True, drop_code_blocks=False)
     if not body:
         body = "Resposta indisponível."
 
@@ -217,12 +252,16 @@ def format_for_card(text: str, sources: Sequence[GroundingSource] = ()) -> str:
         if len(unique_sources) >= 3:
             break
 
-    if not unique_sources:
-        return body
+    footer = ""
+    if unique_sources:
+        source_lines = ["Fontes:"]
+        for src in unique_sources:
+            label = src.title.strip() or src.uri
+            source_lines.append(f"- {label} ({src.uri})")
+        footer = "\n\n" + "\n".join(source_lines)
 
-    source_lines = ["Fontes:"]
-    for src in unique_sources:
-        label = src.title.strip() or src.uri
-        source_lines.append(f"- {label} ({src.uri})")
+    if max_chars > 0 and len(body) + len(footer) > max_chars:
+        allowed_body = max(64, max_chars - len(footer) - 3)
+        body = body[:allowed_body].rstrip() + "..."
 
-    return f"{body}\n\n" + "\n".join(source_lines)
+    return f"{body}{footer}"

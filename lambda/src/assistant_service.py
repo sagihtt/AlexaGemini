@@ -134,14 +134,17 @@ class AssistantService:
         history = self._conversation.get_history(session_attributes)
         reprompt_plain = build_reprompt(chooser=self._chooser)
         speaker_name = speaker.display_name if speaker else None
+        speaker_note = speaker.profile_note if speaker else None
+
+        call_kwargs: dict[str, Any] = {
+            "speaker_name": speaker_name,
+            "request_started_at": request_started_at,
+        }
+        if speaker_note is not None:
+            call_kwargs["speaker_note"] = speaker_note
 
         try:
-            result = self._gemini.generate_reply(
-                prompt,
-                history,
-                speaker_name=speaker_name,
-                request_started_at=request_started_at,
-            )
+            result = self._gemini.generate_reply(prompt, history, **call_kwargs)
         except GeminiAuthError as exc:
             logger.error("Erro de autenticação na API do Gemini: %s", exc)
             return self._voice_reply(build_auth_error_reply(), reprompt=reprompt_plain)

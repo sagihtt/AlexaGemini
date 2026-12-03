@@ -7,15 +7,20 @@ import logging
 import unittest
 
 import tests  # noqa: F401
+
 from src.observability import JsonLogFormatter, redact_secrets
 
 
 class ObservabilityTest(unittest.TestCase):
     def test_redact_secrets_masks_google_api_keys(self) -> None:
-        raw = "Erro ao chamar URL com chave AIzaSyD82910ABCDEFGH_1234567890"
+        raw = (
+            "Chaves AIzaSyD82910ABCDEFGH_1234567890 e "
+            "AQ.Ab8RN6LJZRgUk5v2YcPda1dTXDwTiqwxy000000"
+        )
         masked = redact_secrets(raw)
         self.assertNotIn("AIzaSy", masked)
-        self.assertIn("[REDACTED_API_KEY]", masked)
+        self.assertNotIn("AQ.Ab8", masked)
+        self.assertEqual(masked.count("[REDACTED_API_KEY]"), 2)
 
     def test_json_formatter_outputs_valid_json_with_extra_fields(self) -> None:
         formatter = JsonLogFormatter()

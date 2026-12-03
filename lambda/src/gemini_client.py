@@ -84,7 +84,7 @@ class UrllibHttpTransport:
             # HTTPError herda de URLError; precisa ser tratado antes.
             body = exc.read().decode("utf-8", errors="replace")
             return HttpResponse(status_code=exc.code, body=body)
-        except (socket.timeout, TimeoutError) as exc:
+        except TimeoutError as exc:
             raise GeminiTimeoutError("Tempo limite atingido na requisição ao Gemini.") from exc
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (socket.timeout, TimeoutError)):
@@ -137,15 +137,19 @@ def _extract_grounding_sources(candidate: dict[str, Any]) -> tuple[GroundingSour
     return tuple(sources)
 
 
-def _extract_token_counts(payload: dict[str, Any]) -> tuple[int | None, int | None]:
+def _extract_token_counts(
+    payload: dict[str, Any],
+) -> tuple[int | None, int | None, int | None]:
     usage = payload.get("usageMetadata")
     if not isinstance(usage, dict):
-        return None, None
+        return None, None, None
     prompt_tokens = usage.get("promptTokenCount")
     output_tokens = usage.get("candidatesTokenCount")
+    thoughts_tokens = usage.get("thoughtsTokenCount")
     return (
         prompt_tokens if isinstance(prompt_tokens, int) else None,
         output_tokens if isinstance(output_tokens, int) else None,
+        thoughts_tokens if isinstance(thoughts_tokens, int) else None,
     )
 
 
@@ -170,6 +174,7 @@ class GeminiClient:
         history: Sequence[Turn],
         *,
         speaker_name: str | None = None,
+        speaker_note: str | None = None,
         request_started_at: float | None = None,
     ) -> GeminiResponse:
         """Gera resposta no modelo principal e aciona fallback dentro do orçamento."""
@@ -185,6 +190,7 @@ class GeminiClient:
                 user_text=user_text,
                 history=history,
                 speaker_name=speaker_name,
+                speaker_note=speaker_note,
                 timeout_sec=primary_timeout,
                 include_thinking=bool(self._config.thinking_level),
                 enable_search=self._config.enable_google_search,
@@ -215,6 +221,7 @@ class GeminiClient:
                 user_text=user_text,
                 history=history,
                 speaker_name=speaker_name,
+                speaker_note=speaker_note,
                 timeout_sec=min(self._config.request_timeout_sec, remaining),
                 include_thinking=False,
                 enable_search=False,
@@ -224,12 +231,18 @@ class GeminiClient:
     def _remaining_sec(self, deadline: float) -> float:
         return deadline - self._clock()
 
-    def _build_system_instruction(self, speaker_name: str | None) -> str:
+    def _build_system_instruction(
+        self,
+        speaker_name: str | None,
+        speaker_note: str | None = None,
+    ) -> str:
         date_str = self._now_fn().strftime("%Y-%m-%d")
         instruction = f"{self._config.system_prompt} Data atual no Brasil (UTC-3): {date_str}."
         cleaned_name = sanitize_user_name(speaker_name)
         if cleaned_name:
             instruction += f" Você está conversando com {cleaned_name}."
+        if speaker_note and speaker_note.strip():
+            instruction += f" Contexto do perfil de quem fala: {speaker_note.strip()}."
         return instruction
 
     def _build_payload(
@@ -238,6 +251,7 @@ class GeminiClient:
         user_text: str,
         history: Sequence[Turn],
         speaker_name: str | None,
+        speaker_note: str | None,
         include_thinking: bool,
         enable_search: bool,
     ) -> dict[str, Any]:
@@ -251,10 +265,9 @@ class GeminiClient:
         if include_thinking and self._config.thinking_level:
             generation_config["thinkingConfig"] = {"thinkingLevel": self._config.thinking_level}
 
+        sys_text = self._build_system_instruction(speaker_name, speaker_note)
         payload: dict[str, Any] = {
-            "system_instruction": {
-                "parts": [{"text": self._build_system_instruction(speaker_name)}]
-            },
+            "system_instruction": {"parts": [{"text": sys_text}]},
             "contents": contents,
             "generationConfig": generation_config,
         }
@@ -270,6 +283,7 @@ class GeminiClient:
         user_text: str,
         history: Sequence[Turn],
         speaker_name: str | None,
+        speaker_note: str | None,
         timeout_sec: float,
         include_thinking: bool,
         enable_search: bool,
@@ -284,6 +298,7 @@ class GeminiClient:
             user_text=user_text,
             history=history,
             speaker_name=speaker_name,
+            speaker_note=speaker_note,
             include_thinking=include_thinking,
             enable_search=enable_search,
         )
@@ -306,16 +321,19 @@ class GeminiClient:
             fallback_used=fallback_used,
         )
 
-        logger.info(
+        log_fn = logger.warning if response.finish_reason == "MAX_TOKENS" else logger.info
+        log_fn(
             "Resposta gerada pelo Gemini.",
             extra={
                 "model_used": response.model_used,
                 "latency_ms": response.latency_ms,
                 "fallback_used": response.fallback_used,
+                "finish_reason": response.finish_reason,
                 "grounded": bool(response.sources),
                 "source_count": len(response.sources),
                 "prompt_tokens": response.prompt_tokens,
                 "output_tokens": response.output_tokens,
+                "thoughts_tokens": response.thoughts_tokens,
             },
         )
         return response
@@ -384,13 +402,17 @@ class GeminiClient:
 
         candidates = data.get("candidates")
         if not isinstance(candidates, list) or not candidates:
-            raise GeminiServiceError("API do Gemini retornou lista de candidatos vazia.", retryable=True)
+            raise GeminiServiceError(
+                "API do Gemini retornou lista de candidatos vazia.",
+                retryable=True,
+            )
 
         first = candidates[0]
         if not isinstance(first, dict):
             raise GeminiServiceError("Candidato inválido na resposta do Gemini.", retryable=True)
 
-        finish_reason = first.get("finishReason")
+        raw_reason = first.get("finishReason")
+        finish_reason = raw_reason if isinstance(raw_reason, str) else None
         content = first.get("content") if isinstance(first.get("content"), dict) else {}
         parts = content.get("parts") if isinstance(content.get("parts"), list) else []
 
@@ -414,7 +436,7 @@ class GeminiClient:
             )
 
         sources = _extract_grounding_sources(first)
-        prompt_tokens, output_tokens = _extract_token_counts(data)
+        prompt_tokens, output_tokens, thoughts_tokens = _extract_token_counts(data)
         return GeminiResponse(
             text=combined_text,
             model_used=model,
@@ -423,4 +445,6 @@ class GeminiClient:
             sources=sources,
             prompt_tokens=prompt_tokens,
             output_tokens=output_tokens,
+            thoughts_tokens=thoughts_tokens,
+            finish_reason=finish_reason,
         )

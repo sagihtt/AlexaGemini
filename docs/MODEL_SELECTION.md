@@ -26,7 +26,7 @@ O `gemini-4-hydrogen` vem de fábrica com `thinkingLevel` em `"high"` (aceitando
 Ao mesmo tempo, nem o `gemini-4-hydrogen` nem o `gemini-3.8-flash` aceitam `"minimal"`: enviar esse valor retorna erro HTTP 400 na API. Este repositório bloqueia essa combinação no `AppConfig` antes mesmo da requisição e trava o padrão em `"low"`.
 
 ### 2. Reserve espaço em `maxOutputTokens`
-Nos modelos Gemini com raciocínio interno, o parâmetro `maxOutputTokens` limita a **soma** dos tokens de pensamento e dos tokens da resposta final. Se você definir um limite muito baixo (como 150 ou 200), o modelo pode gastar tudo pensando e devolver texto cortado ou vazio. Por isso, o padrão configurado aqui é **`512`**, enquanto o tamanho falado continua controlado pelo `system_prompt` e pelo `ALEXA_MAX_SPEECH_CHARS=650`.
+Nos modelos Gemini com raciocínio interno, o parâmetro `maxOutputTokens` limita a **soma** dos tokens de pensamento e dos tokens da resposta final. Em testes reais no `gemini-4-hydrogen` com Google Search Grounding ativado, uma resposta falada curta (~100 tokens) pode consumir ~440 tokens de pensamento (totalizando ~550 tokens). Por isso, o padrão configurado aqui é **`1024`** (evitando cortes por `MAX_TOKENS`, já que você só paga pelos tokens efetivamente gerados até o `STOP`), enquanto o tamanho falado continua controlado pelo `system_prompt` e pelo `ALEXA_MAX_SPEECH_CHARS=650`.
 
 ### 3. Google Search Grounding na conta paga
 No plano pago da API, você pode ativar `"tools": [{"google_search": {}}]`:

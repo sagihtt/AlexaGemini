@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
+import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -25,6 +28,7 @@ from src.persona import sanitize_person_id, sanitize_user_name  # noqa: E402
 _PHRASE_PREFIX_MAP: tuple[tuple[str, str], ...] = (
     ("o que ", "OQueIntent"),
     ("por que ", "PorQueIntent"),
+    ("porque ", "PorQueIntent"),
     ("como ", "ComoIntent"),
     ("quem ", "QuemIntent"),
     ("quais ", "QuaisIntent"),
@@ -32,18 +36,41 @@ _PHRASE_PREFIX_MAP: tuple[tuple[str, str], ...] = (
     ("quanto ", "QuantoIntent"),
     ("quando ", "QuandoIntent"),
     ("onde ", "OndeIntent"),
+    ("me traduza ", "TraduzirIntent"),
+    ("me traduz ", "TraduzirIntent"),
+    ("traduzir ", "TraduzirIntent"),
     ("traduza ", "TraduzirIntent"),
     ("traduz ", "TraduzirIntent"),
+    ("me resuma ", "ResumirIntent"),
+    ("me resume ", "ResumirIntent"),
+    ("resumir ", "ResumirIntent"),
     ("resuma ", "ResumirIntent"),
     ("resume ", "ResumirIntent"),
+    ("me explicar ", "ExplicarIntent"),
+    ("me explique ", "ExplicarIntent"),
     ("me explica ", "ExplicarIntent"),
+    ("explicar ", "ExplicarIntent"),
     ("explique ", "ExplicarIntent"),
     ("explica ", "ExplicarIntent"),
+    ("pesquisar ", "PesquisarIntent"),
     ("pesquise ", "PesquisarIntent"),
     ("pesquisa ", "PesquisarIntent"),
+    ("buscar ", "PesquisarIntent"),
+    ("busque ", "PesquisarIntent"),
     ("busca ", "PesquisarIntent"),
+    ("procurar ", "PesquisarIntent"),
+    ("procure ", "PesquisarIntent"),
+    ("procura ", "PesquisarIntent"),
+    ("quero saber ", "PerguntarIntent"),
+    ("me dizer ", "PerguntarIntent"),
     ("me diz ", "PerguntarIntent"),
+    ("me falar ", "PerguntarIntent"),
     ("me fala ", "PerguntarIntent"),
+    ("me conta ", "PerguntarIntent"),
+    ("perguntar ", "PerguntarIntent"),
+    ("pergunta ", "PerguntarIntent"),
+    ("responder ", "PerguntarIntent"),
+    ("responde ", "PerguntarIntent"),
 )
 
 _CLEAR_COMMANDS = frozenset(
@@ -82,6 +109,54 @@ _HANDOFF_COMMANDS = frozenset(
 _REPEAT_COMMANDS = frozenset({"repetir", "repita", "repete"})
 _HELP_COMMANDS = frozenset({"ajuda", "socorro"})
 _STOP_COMMANDS = frozenset({"sair", "parar", "cancelar", "tchau"})
+_ALEXA_NAME_TAG_RE = re.compile(r"<alexa:name\b[^>]*/>")
+_XML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _ssml_to_plain_speech(ssml: str, fallback_name: str = "") -> str:
+    """Converte SSML da Alexa em texto limpo para leitura local no terminal/TTS."""
+    replaced = _ALEXA_NAME_TAG_RE.sub(fallback_name or "", ssml)
+    without_tags = _XML_TAG_RE.sub("", replaced)
+    unescaped = html.unescape(without_tags)
+    cleaned = re.sub(r"\s+([,.;:!?])", r"\1", unescaped)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def _speak_local_tts(
+    ssml: str,
+    *,
+    voice_name: str = "Ricardo",
+    fallback_name: str = "",
+) -> None:
+    """Reproduz a resposta em voz alta no Windows usando SAPI nativo sem custo de API."""
+    if sys.platform != "win32":
+        return
+    plain = _ssml_to_plain_speech(ssml, fallback_name=fallback_name)
+    if not plain:
+        return
+    ps_script = (
+        "Add-Type -AssemblyName System.Speech; "
+        "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+        "$t = if ($env:_SIM_VOICE_GENDER -eq 'Male') { 'Daniel' } else { 'Maria' }; "
+        "$v = $s.GetInstalledVoices() | Where-Object { "
+        "$_.Enabled -and $_.VoiceInfo.Culture.Name -eq 'pt-BR' "
+        "-and $_.VoiceInfo.Name -like \"*$t*\" } | Select-Object -First 1; "
+        "if ($v) { $s.SelectVoice($v.VoiceInfo.Name) }; "
+        "$s.Speak($env:_SIM_SPEECH_TEXT)"
+    )
+    tts_env = dict(os.environ)
+    tts_env["_SIM_SPEECH_TEXT"] = plain
+    tts_env["_SIM_VOICE_GENDER"] = "Male" if voice_name == "Ricardo" else "Female"
+    try:
+        subprocess.run(
+            ["powershell", "-NoProfile", "-Command", ps_script],
+            env=tts_env,
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError:
+        pass
 
 
 class MockTransport:
@@ -123,9 +198,22 @@ class MockTransport:
                     },
                 }
             ],
-            "usageMetadata": {"promptTokenCount": 42, "candidatesTokenCount": 24},
+            "usageMetadata": {
+                "promptTokenCount": 42,
+                "candidatesTokenCount": 24,
+                "thoughtsTokenCount": 18,
+            },
         }
         return HttpResponse(status_code=200, body=json.dumps(body, ensure_ascii=False))
+
+
+def _strip_inline_env_comment(raw_value: str) -> str:
+    val = raw_value.strip()
+    if len(val) >= 2 and val[0] in ('"', "'") and val[-1] == val[0]:
+        return val[1:-1]
+    if " #" in val:
+        val = val.split(" #", 1)[0].rstrip()
+    return val.strip('"').strip("'")
 
 
 def _load_dotenv(env_path: Path) -> None:
@@ -137,32 +225,45 @@ def _load_dotenv(env_path: Path) -> None:
             continue
         key, value = line.split("=", 1)
         key = key.strip()
-        value = value.strip().strip('"').strip("'")
+        cleaned_value = _strip_inline_env_comment(value)
         if key and key not in os.environ:
-            os.environ[key] = value
+            os.environ[key] = cleaned_value
 
 
 def _route_utterance(text: str) -> tuple[str, str | None]:
-    lowered = text.strip().lower()
+    stripped = text.strip()
+    lowered = stripped.lower()
     for prefix, intent_name in _PHRASE_PREFIX_MAP:
+        bare = prefix.strip()
+        if lowered == bare:
+            return intent_name, None
         if lowered.startswith(prefix):
-            remainder = text.strip()[len(prefix) :].strip()
+            remainder = stripped[len(prefix) :].strip()
             return intent_name, remainder or None
-    return "PerguntarIntent", text.strip()
+    return "PerguntarIntent", stripped
 
 
-def _print_reply(reply: SkillReply) -> None:
+def _print_reply(
+    reply: SkillReply,
+    *,
+    speak_audio: bool = False,
+    voice_name: str = "Ricardo",
+    fallback_name: str = "",
+) -> None:
     print(f"\n[Alexa SSML Fala ({len(reply.speech)} chars)]: {reply.speech}")
     print(f"[App Card - {reply.card_title}]:\n{reply.card_content}")
     if reply.reprompt and not reply.should_end_session:
         print(f"[Reprompt]: {reply.reprompt}")
     print("-" * 60)
+    if speak_audio:
+        _speak_local_tts(reply.speech, voice_name=voice_name, fallback_name=fallback_name)
 
 
 def run_simulator(
     use_mock: bool,
     cli_name: str | None = None,
     cli_person_id: str | None = None,
+    speak_audio: bool = False,
 ) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -197,14 +298,19 @@ def run_simulator(
     print("=" * 60)
 
     session_attributes: dict[str, Any] = {}
-    _print_reply(service.handle_launch(speaker=speaker))
+    tts_opts: dict[str, Any] = {
+        "speak_audio": speak_audio,
+        "voice_name": config.voice_name,
+        "fallback_name": display_name or "",
+    }
+    _print_reply(service.handle_launch(speaker=speaker), **tts_opts)
 
     while True:
         try:
             raw_input = input("Você: ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
-            _print_reply(service.handle_stop(speaker=speaker))
+            _print_reply(service.handle_stop(speaker=speaker), **tts_opts)
             break
 
         if not raw_input:
@@ -212,24 +318,30 @@ def run_simulator(
 
         normalized = raw_input.lower()
         if normalized in _HANDOFF_COMMANDS:
-            _print_reply(service.handle_handoff_to_alexa(speaker=speaker))
+            _print_reply(service.handle_handoff_to_alexa(speaker=speaker), **tts_opts)
             break
         if normalized in _STOP_COMMANDS:
-            _print_reply(service.handle_stop(speaker=speaker))
+            _print_reply(service.handle_stop(speaker=speaker), **tts_opts)
             break
         if normalized in _CLEAR_COMMANDS:
-            _print_reply(service.handle_clear_history(session_attributes, speaker=speaker))
+            _print_reply(
+                service.handle_clear_history(session_attributes, speaker=speaker),
+                **tts_opts,
+            )
             continue
         if normalized in _REPEAT_COMMANDS:
-            _print_reply(service.handle_repeat(session_attributes, speaker=speaker))
+            _print_reply(
+                service.handle_repeat(session_attributes, speaker=speaker),
+                **tts_opts,
+            )
             continue
         if normalized in _HELP_COMMANDS:
-            _print_reply(service.handle_help())
+            _print_reply(service.handle_help(), **tts_opts)
             continue
 
         intent_name, slot_value = _route_utterance(raw_input)
         reply = service.handle_query(intent_name, slot_value, session_attributes, speaker=speaker)
-        _print_reply(reply)
+        _print_reply(reply, **tts_opts)
 
     return 0
 
@@ -251,8 +363,18 @@ def main() -> int:
         default=None,
         help="Simula um personId do Alexa Voice ID para testar <alexa:name>.",
     )
+    parser.add_argument(
+        "--speak",
+        action="store_true",
+        help="Lê as respostas em voz alta no Windows (voz masculina pt-BR sem gastar API).",
+    )
     args = parser.parse_args()
-    return run_simulator(use_mock=args.mock, cli_name=args.name, cli_person_id=args.person_id)
+    return run_simulator(
+        use_mock=args.mock,
+        cli_name=args.name,
+        cli_person_id=args.person_id,
+        speak_audio=args.speak,
+    )
 
 
 if __name__ == "__main__":

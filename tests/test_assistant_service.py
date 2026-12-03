@@ -6,6 +6,7 @@ import unittest
 from typing import Any
 
 import tests  # noqa: F401
+
 from src.assistant_service import AssistantService
 from src.config import AppConfig
 from src.conversation import ConversationManager
@@ -35,6 +36,7 @@ class StubGeminiClient:
         history: list[Any],
         *,
         speaker_name: str | None = None,
+        speaker_note: str | None = None,
         request_started_at: float | None = None,
     ) -> GeminiResponse:
         self.calls.append(
@@ -42,6 +44,7 @@ class StubGeminiClient:
                 "user_text": user_text,
                 "history": list(history),
                 "speaker_name": speaker_name,
+                "speaker_note": speaker_note,
                 "request_started_at": request_started_at,
             }
         )
@@ -98,7 +101,7 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo, Thiago?")
         self.assertIn('<voice name="Ricardo">', reply.reprompt or "")
 
-    def test_query_updates_history_forwards_speaker_and_preserves_account_name_on_clear(self) -> None:
+    def test_query_updates_history_forwards_speaker_profile_and_preserves_account(self) -> None:
         response = GeminiResponse(
             text="**Brasília** é a capital do Brasil.",
             model_used="gemini-4-hydrogen",
@@ -106,7 +109,7 @@ class AssistantServiceTest(unittest.TestCase):
             sources=(GroundingSource(title="IBGE", uri="https://ibge.gov.br"),),
         )
         service, stub = _service_with(response)
-        speaker = SpeakerIdentity(display_name="Thiago")
+        speaker = SpeakerIdentity(display_name="Thiago", profile_note="direto")
         session: dict[str, Any] = {ACCOUNT_NAME_SESSION_KEY: "Thiago"}
 
         first = service.handle_query(
@@ -124,6 +127,7 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertNotIn("<voice", first.card_content)
         self.assertEqual(stub.calls[0]["user_text"], "Qual a capital do Brasil")
         self.assertEqual(stub.calls[0]["speaker_name"], "Thiago")
+        self.assertEqual(stub.calls[0]["speaker_note"], "direto")
         self.assertEqual(stub.calls[0]["request_started_at"], 123.4)
         self.assertFalse(first.should_end_session)
 
@@ -132,7 +136,12 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertEqual(repeated.speech.count("<voice "), 1)
         self.assertEqual(repeated.card_content, first.card_content)
 
-        service.handle_query("PerguntarIntent", "e qual a população dela", session, speaker=speaker)
+        service.handle_query(
+            "PerguntarIntent",
+            "e qual a população dela",
+            session,
+            speaker=speaker,
+        )
         self.assertEqual(len(stub.calls[1]["history"]), 2)
 
         cleared = service.handle_clear_history(session, speaker=speaker)
@@ -182,9 +191,10 @@ class AssistantServiceTest(unittest.TestCase):
         )
         person_speaker = SpeakerIdentity(person_id="amzn1.ask.person.DEMO123")
         handoff = service.handle_handoff_to_alexa(speaker=person_speaker)
+        expected_tag = '<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>'
         self.assertTrue(handoff.should_end_session)
         self.assertIn("Alexa", handoff.speech)
-        self.assertIn('<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>', handoff.speech)
+        self.assertIn(expected_tag, handoff.speech)
         self.assertIn('<voice name="Ricardo">', handoff.speech)
         self.assertNotIn("<alexa:name", handoff.card_content)
 

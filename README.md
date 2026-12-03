@@ -34,6 +34,7 @@ flowchart LR
 repo-alexa/
 ├── .env.example
 ├── .gitignore
+├── CONVERSA_CONTEXTO.md
 ├── LICENSE
 ├── README.md
 ├── ask-resources.json
@@ -41,9 +42,13 @@ repo-alexa/
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DEPLOYMENT.md
+│   ├── GUIA_ECHO_DOT_5.md
 │   ├── MODEL_SELECTION.md
 │   ├── REQUIREMENTS.md
 │   └── SECURITY.md
+├── infrastructure/
+│   └── cfn-deployer/
+│       └── skill-stack.yaml
 ├── skill-package/
 │   ├── skill.json
 │   └── interactionModels/
@@ -105,6 +110,9 @@ Para testar no terminal usando sua chave real da API paga, copie `.env.example` 
 
 ```powershell
 python scripts/simulate_local.py
+
+# Para também ouvir as respostas faladas no alto-falante do Windows (voz masculina pt-BR):
+python scripts/simulate_local.py --speak
 ```
 
 ## Comandos de voz disponíveis na Echo Dot

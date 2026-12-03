@@ -114,18 +114,22 @@ class AssistantService:
             fallback_speech,
             cacheable=True,
         )
+        rendered_reprompt: str | None = None
+        if reprompt:
+            fallback_reprompt = format_plain_for_speech(
+                reprompt,
+                voice_name=voice,
+                expressive=expressive,
+                voice_pitch=voice_pitch,
+            )
+            rendered_reprompt = self._maybe_synthesize_speech(
+                reprompt,
+                fallback_reprompt,
+                cacheable=True,
+            )
         return SkillReply(
             speech=speech,
-            reprompt=(
-                format_plain_for_speech(
-                    reprompt,
-                    voice_name=voice,
-                    expressive=expressive,
-                    voice_pitch=voice_pitch,
-                )
-                if reprompt
-                else None
-            ),
+            reprompt=rendered_reprompt,
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content if card_content is not None else plain_text,
             should_end_session=should_end_session,
@@ -165,19 +169,30 @@ class AssistantService:
                 suffix_sound=suffix_sound,
             )
         if reprompt_message is not None:
-            reprompt = render_personalized_ssml(
+            reprompt_plain_text = render_personalized_card(reprompt_message, speaker)
+            fallback_reprompt = render_personalized_ssml(
                 reprompt_message,
                 speaker,
                 voice_name=voice,
                 expressive=expressive,
                 voice_pitch=voice_pitch,
             )
+            reprompt = self._maybe_synthesize_speech(
+                reprompt_plain_text,
+                fallback_reprompt,
+                cacheable=True,
+            )
         elif reprompt_plain is not None:
-            reprompt = format_plain_for_speech(
+            fallback_reprompt = format_plain_for_speech(
                 reprompt_plain,
                 voice_name=voice,
                 expressive=expressive,
                 voice_pitch=voice_pitch,
+            )
+            reprompt = self._maybe_synthesize_speech(
+                reprompt_plain,
+                fallback_reprompt,
+                cacheable=True,
             )
         else:
             reprompt = None
@@ -279,14 +294,22 @@ class AssistantService:
         card_content = format_for_card(result.text, sources=result.sources)
         self._conversation.save_last_reply(session_attributes, speech, card_content)
 
+        fallback_reprompt = format_plain_for_speech(
+            reprompt_plain,
+            voice_name=voice,
+            expressive=expressive,
+            voice_pitch=voice_pitch,
+        )
+        reprompt = self._maybe_synthesize_speech(
+            reprompt_plain,
+            fallback_reprompt,
+            request_started_at=request_started_at,
+            cacheable=True,
+        )
+
         return SkillReply(
             speech=speech,
-            reprompt=format_plain_for_speech(
-                reprompt_plain,
-                voice_name=voice,
-                expressive=expressive,
-                voice_pitch=voice_pitch,
-            ),
+            reprompt=reprompt,
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content,
         )
@@ -322,14 +345,20 @@ class AssistantService:
 
         speech, card_content = last_reply
         reprompt_plain = build_reprompt(chooser=self._chooser)
+        fallback_reprompt = format_plain_for_speech(
+            reprompt_plain,
+            voice_name=self._config.voice_name,
+            expressive=self._config.enable_expressive_ssml,
+            voice_pitch=self._config.voice_pitch,
+        )
+        reprompt = self._maybe_synthesize_speech(
+            reprompt_plain,
+            fallback_reprompt,
+            cacheable=True,
+        )
         return SkillReply(
             speech=speech,
-            reprompt=format_plain_for_speech(
-                reprompt_plain,
-                voice_name=self._config.voice_name,
-                expressive=self._config.enable_expressive_ssml,
-                voice_pitch=self._config.voice_pitch,
-            ),
+            reprompt=reprompt,
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content,
         )

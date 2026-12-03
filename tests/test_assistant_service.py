@@ -282,15 +282,26 @@ class AssistantServiceTest(unittest.TestCase):
             f'<audio src="{SFX_LAUNCH}"/>'
             '<audio src="https://bucket.s3.amazonaws.com/Media/tts/demo.mp3?a=1&amp;b=2"/>',
         )
+        self.assertEqual(
+            launch.reprompt,
+            '<audio src="https://bucket.s3.amazonaws.com/Media/tts/demo.mp3?a=1&amp;b=2"/>',
+        )
         self.assertTrue(tts_hit.calls[0]["cacheable"])
+        self.assertTrue(tts_hit.calls[1]["cacheable"])
 
         query_reply = service_hit.handle_query("QualIntent", "capital", {}, request_started_at=50.0)
         self.assertEqual(
             query_reply.speech,
             '<audio src="https://bucket.s3.amazonaws.com/Media/tts/demo.mp3?a=1&amp;b=2"/>',
         )
-        self.assertFalse(tts_hit.calls[1]["cacheable"])
-        self.assertEqual(tts_hit.calls[1]["request_started_at"], 50.0)
+        self.assertEqual(
+            query_reply.reprompt,
+            '<audio src="https://bucket.s3.amazonaws.com/Media/tts/demo.mp3?a=1&amp;b=2"/>',
+        )
+        self.assertFalse(tts_hit.calls[2]["cacheable"])
+        self.assertEqual(tts_hit.calls[2]["request_started_at"], 50.0)
+        self.assertTrue(tts_hit.calls[3]["cacheable"])
+        self.assertEqual(tts_hit.calls[3]["request_started_at"], 50.0)
 
         tts_miss = StubTts(None)
         service_miss = AssistantService(

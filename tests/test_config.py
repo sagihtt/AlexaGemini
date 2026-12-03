@@ -34,7 +34,7 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.google_tts_voice, "pt-BR-Neural2-B")
         self.assertEqual(cfg.google_tts_speaking_rate, 1.03)
         self.assertEqual(cfg.google_tts_timeout_sec, 2.4)
-        self.assertEqual(cfg.google_tts_min_budget_sec, 1.6)
+        self.assertEqual(cfg.google_tts_min_budget_sec, 1.1)
         self.assertEqual(cfg.s3_persistence_region, "us-east-1")
         self.assertEqual(cfg.user_name, "")
         self.assertEqual(cfg.person_profiles, ())

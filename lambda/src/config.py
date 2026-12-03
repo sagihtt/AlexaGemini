@@ -158,7 +158,7 @@ class AppConfig:
     google_tts_api_key: str = ""
     google_tts_speaking_rate: float = 1.03
     google_tts_timeout_sec: float = 2.4
-    google_tts_min_budget_sec: float = 1.6
+    google_tts_min_budget_sec: float = 1.1
     s3_persistence_bucket: str = ""
     s3_persistence_region: str = "us-east-1"
     user_name: str = ""
@@ -366,7 +366,7 @@ class AppConfig:
             google_tts_api_key=get_str("GOOGLE_TTS_API_KEY", default_tts_key),
             google_tts_speaking_rate=get_float("GOOGLE_TTS_SPEAKING_RATE", 1.03),
             google_tts_timeout_sec=get_float("GOOGLE_TTS_TIMEOUT_SEC", 2.4),
-            google_tts_min_budget_sec=get_float("GOOGLE_TTS_MIN_BUDGET_SEC", 1.6),
+            google_tts_min_budget_sec=get_float("GOOGLE_TTS_MIN_BUDGET_SEC", 1.1),
             s3_persistence_bucket=get_str("S3_PERSISTENCE_BUCKET", ""),
             s3_persistence_region=get_str("S3_PERSISTENCE_REGION", "us-east-1"),
             user_name=get_str("ALEXA_USER_NAME", ""),

@@ -26,8 +26,10 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.request_timeout_sec, 4.8)
         self.assertEqual(cfg.total_budget_sec, 7.2)
         self.assertEqual(cfg.min_fallback_budget_sec, 1.6)
-        self.assertEqual(cfg.voice_name, "Camila")
+        self.assertEqual(cfg.voice_name, "")
+        self.assertEqual(cfg.voice_pitch, "")
         self.assertTrue(cfg.enable_expressive_ssml)
+        self.assertTrue(cfg.enable_sound_effects)
         self.assertEqual(cfg.user_name, "")
         self.assertEqual(cfg.person_profiles, ())
         self.assertTrue(cfg.use_alexa_profile_name)
@@ -68,7 +70,9 @@ class AppConfigTest(unittest.TestCase):
                 "ALEXA_MAX_SPEECH_CHARS": "500",
                 "ALEXA_ENABLE_PROGRESSIVE_RESPONSE": "true",
                 "ALEXA_EXPRESSIVE_SSML": "false",
+                "ALEXA_ENABLE_SOUND_EFFECTS": "false",
                 "ALEXA_VOICE_NAME": "vitoria",
+                "ALEXA_VOICE_PITCH": " -6% ",
                 "ALEXA_USER_NAME": "Thiago",
                 "ALEXA_PERSON_PROFILES": "amzn1.ask.person.P1=Thiago;amzn1.ask.person.P2=Ana:curta",
                 "ALEXA_USE_PROFILE_NAME": "false",
@@ -85,7 +89,9 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.min_fallback_budget_sec, 1.9)
         self.assertTrue(cfg.enable_progressive_response)
         self.assertFalse(cfg.enable_expressive_ssml)
+        self.assertFalse(cfg.enable_sound_effects)
         self.assertEqual(cfg.voice_name, "Vitoria")
+        self.assertEqual(cfg.voice_pitch, "-6%")
         self.assertEqual(cfg.user_name, "Thiago")
         self.assertEqual(cfg.get_person_profile_raw("amzn1.ask.person.P2"), "Ana:curta")
         self.assertFalse(cfg.use_alexa_profile_name)
@@ -103,6 +109,8 @@ class AppConfigTest(unittest.TestCase):
 
         for bad_env in (
             {"ALEXA_VOICE_NAME": "Thiago"},
+            {"ALEXA_VOICE_PITCH": "muito_alto"},
+            {"ALEXA_VOICE_PITCH": "+120%"},
             {"ALEXA_SKILL_ID": "id-invalido"},
             {"LOG_LEVEL": "VERBOSE"},
             {"GEMINI_MODEL": "gemini/../../bad"},

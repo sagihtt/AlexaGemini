@@ -9,7 +9,9 @@ import tests  # noqa: F401
 
 from src.models import GroundingSource, PersonalizedMessage, SpeakerIdentity
 from src.speech_formatter import (
+    SFX_LAUNCH,
     apply_expressive_ssml,
+    attach_sound_effect,
     format_for_alexa_speech,
     format_for_card,
     format_plain_for_speech,
@@ -170,6 +172,44 @@ class SpeechFormatterTest(unittest.TestCase):
         ET.fromstring(
             f'<speak xmlns:alexa="https://developer.amazon.com/alexa"><voice name="Camila">{styled_person}</voice></speak>'
         )
+
+    def test_voice_pitch_and_attach_sound_effect_produce_valid_ssml(self) -> None:
+        pitched_plain = format_for_alexa_speech(
+            "Resposta direta. Tudo bem?",
+            voice_name="",
+            expressive=False,
+            voice_pitch="-6%",
+        )
+        self.assertEqual(pitched_plain, '<prosody pitch="-6%">Resposta direta. Tudo bem?</prosody>')
+        ET.fromstring(f"<speak>{pitched_plain}</speak>")
+
+        pitched_expressive = format_for_alexa_speech(
+            "Opa! Tudo bem? Segue a resposta.",
+            voice_name="",
+            expressive=True,
+            voice_pitch="-8%",
+        )
+        self.assertEqual(
+            pitched_expressive,
+            '<prosody pitch="-8%" rate="104%">Opa!</prosody>'
+            '<break time="220ms"/>'
+            '<prosody pitch="-8%" rate="101%">Tudo bem?</prosody>'
+            '<break time="220ms"/>'
+            '<prosody pitch="-8%">Segue a resposta.</prosody>',
+        )
+        # Garante zero tags <prosody> aninhadas e XML válido
+        root = ET.fromstring(f"<speak>{pitched_expressive}</speak>")
+        for prosody_el in root.findall(".//prosody"):
+            self.assertIsNone(prosody_el.find("prosody"))
+
+        voiced_body = format_plain_for_speech("Cheguei.", voice_name="Camila")
+        with_sfx = attach_sound_effect(voiced_body, prefix_sound=SFX_LAUNCH)
+        self.assertEqual(
+            with_sfx,
+            f'<audio src="{SFX_LAUNCH}"/><voice name="Camila">Cheguei.</voice>',
+        )
+        sfx_root = ET.fromstring(f"<speak>{with_sfx}</speak>")
+        self.assertEqual([child.tag for child in sfx_root], ["audio", "voice"])
 
     def test_format_for_card_preserves_tilde_and_snake_case_and_caps_max_chars(self) -> None:
         sources = [

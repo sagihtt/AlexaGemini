@@ -27,9 +27,9 @@ logger = logging.getLogger("alexa_gemini.entrypoint")
 class _MisconfiguredSkillHandler(AbstractRequestHandler):
     """Responde por voz caso a chave da API ou configuração inicial esteja inválida."""
 
-    def __init__(self, reason: str, voice_name: str = "Camila") -> None:
+    def __init__(self, reason: str, voice_name: str = "") -> None:
         self._reason = reason
-        self._voice_name = voice_name if voice_name in VALID_VOICE_NAMES else "Camila"
+        self._voice_name = voice_name if voice_name in VALID_VOICE_NAMES else ""
 
     def can_handle(self, handler_input: HandlerInput) -> bool:
         return True
@@ -66,7 +66,7 @@ def _create_lambda_handler() -> Any:
         return build_skill(service=service, config=config).lambda_handler()
     except ConfigError as exc:
         logger.error("Falha de configuração ao iniciar skill: %s", exc)
-        raw_voice = os.environ.get("ALEXA_VOICE_NAME", "Camila").strip()
+        raw_voice = os.environ.get("ALEXA_VOICE_NAME", "").strip()
         fallback_sb = SkillBuilder()
         fallback_sb.add_request_handler(
             _MisconfiguredSkillHandler(str(exc), voice_name=raw_voice)

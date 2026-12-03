@@ -19,6 +19,7 @@ from src.exceptions import (
 )
 from src.models import GeminiResponse, GroundingSource, SpeakerIdentity
 from src.profile_resolver import ACCOUNT_NAME_SESSION_KEY
+from src.speech_formatter import SFX_CLEAR, SFX_EXIT, SFX_LAUNCH
 
 
 def _pick_first(options: Any) -> Any:
@@ -56,9 +57,14 @@ class StubGeminiClient:
 def _service_with(
     outcome: GeminiResponse | Exception,
     *,
-    voice_name: str = "Camila",
+    voice_name: str = "",
+    enable_sound_effects: bool = True,
 ) -> tuple[AssistantService, StubGeminiClient]:
-    cfg = AppConfig(api_key="AIzaTestKey12345678901234567890", voice_name=voice_name)
+    cfg = AppConfig(
+        api_key="AIzaTestKey12345678901234567890",
+        voice_name=voice_name,
+        enable_sound_effects=enable_sound_effects,
+    )
     stub = StubGeminiClient(outcome)
     service = AssistantService(
         config=cfg,
@@ -79,11 +85,15 @@ class AssistantServiceTest(unittest.TestCase):
 
         self.assertEqual(
             reply.speech,
-            '<voice name="Camila"><prosody pitch="+3%" rate="101%">'
+            f'<audio src="{SFX_LAUNCH}"/>'
+            '<prosody pitch="+3%" rate="101%">'
             'Opa, a Alexa me chamou, precisa de algo, '
-            '<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>?</prosody></voice>',
+            '<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>?</prosody>',
         )
         self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo?")
+        self.assertNotIn("<voice", reply.speech)
+        self.assertNotIn("<audio", reply.card_content)
+        self.assertNotIn("<audio", reply.reprompt or "")
         self.assertNotIn("<alexa:name", reply.card_content)
         self.assertNotIn("<prosody", reply.card_content)
         self.assertIn("<alexa:name", reply.reprompt or "")
@@ -98,11 +108,12 @@ class AssistantServiceTest(unittest.TestCase):
 
         self.assertEqual(
             reply.speech,
-            '<voice name="Camila"><prosody pitch="+3%" rate="101%">'
-            "Opa, a Alexa me chamou, precisa de algo, Thiago?</prosody></voice>",
+            f'<audio src="{SFX_LAUNCH}"/>'
+            '<prosody pitch="+3%" rate="101%">'
+            "Opa, a Alexa me chamou, precisa de algo, Thiago?</prosody>",
         )
         self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo, Thiago?")
-        self.assertIn('<voice name="Camila">', reply.reprompt or "")
+        self.assertNotIn("<voice", reply.reprompt or "")
         self.assertIn('<break time="220ms"/>', reply.reprompt or "")
 
     def test_query_updates_history_forwards_speaker_profile_and_preserves_account(self) -> None:
@@ -125,8 +136,10 @@ class AssistantServiceTest(unittest.TestCase):
         )
         self.assertEqual(
             first.speech,
-            '<voice name="Camila">Brasília é a capital do Brasil.</voice>',
+            "Brasília é a capital do Brasil.",
         )
+        self.assertNotIn("<audio", first.speech)
+        self.assertNotIn("<voice", first.speech)
         self.assertIn("IBGE (https://ibge.gov.br)", first.card_content)
         self.assertNotIn("<voice", first.card_content)
         self.assertEqual(stub.calls[0]["user_text"], "Qual a capital do Brasil")
@@ -137,7 +150,6 @@ class AssistantServiceTest(unittest.TestCase):
 
         repeated = service.handle_repeat(session, speaker=speaker)
         self.assertEqual(repeated.speech, first.speech)
-        self.assertEqual(repeated.speech.count("<voice "), 1)
         self.assertEqual(repeated.card_content, first.card_content)
 
         service.handle_query(
@@ -149,7 +161,9 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertEqual(len(stub.calls[1]["history"]), 2)
 
         cleared = service.handle_clear_history(session, speaker=speaker)
+        self.assertTrue(cleared.speech.startswith(f'<audio src="{SFX_CLEAR}"/>'))
         self.assertIn("Thiago", cleared.speech)
+        self.assertNotIn("<audio", cleared.card_content)
         self.assertEqual(session[ACCOUNT_NAME_SESSION_KEY], "Thiago")
 
         empty_repeat = service.handle_repeat(session, speaker=speaker)
@@ -183,7 +197,7 @@ class AssistantServiceTest(unittest.TestCase):
                 session: dict[str, Any] = {}
                 reply = service.handle_query("PerguntarIntent", "teste", session, speaker=speaker)
                 self.assertIn(expected_fragment, reply.speech)
-                self.assertIn('<voice name="Camila">', reply.speech)
+                self.assertNotIn("<voice", reply.speech)
                 self.assertEqual(session, {})
                 self.assertFalse(reply.should_end_session)
                 if isinstance(exc, GeminiTimeoutError):
@@ -197,9 +211,11 @@ class AssistantServiceTest(unittest.TestCase):
         handoff = service.handle_handoff_to_alexa(speaker=person_speaker)
         expected_tag = '<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>'
         self.assertTrue(handoff.should_end_session)
+        self.assertTrue(handoff.speech.endswith(f'<audio src="{SFX_EXIT}"/>'))
         self.assertIn("Alexa", handoff.speech)
         self.assertIn(expected_tag, handoff.speech)
-        self.assertIn('<voice name="Camila">', handoff.speech)
+        self.assertNotIn("<voice", handoff.speech)
+        self.assertNotIn("<audio", handoff.card_content)
         self.assertNotIn("<alexa:name", handoff.card_content)
 
         self.assertIn("chame a Alexa", service.handle_help().speech)
@@ -207,8 +223,20 @@ class AssistantServiceTest(unittest.TestCase):
 
         stop_reply = service.handle_stop(speaker=SpeakerIdentity(display_name="Thiago"))
         self.assertTrue(stop_reply.should_end_session)
+        self.assertTrue(stop_reply.speech.endswith(f'<audio src="{SFX_EXIT}"/>'))
         self.assertIn("Alexa", stop_reply.speech)
         self.assertIn("Thiago", stop_reply.speech)
+
+    def test_sound_effects_disabled_omits_audio_tags(self) -> None:
+        service, _ = _service_with(
+            GeminiResponse(text="Ok", model_used="gemini-4-hydrogen", latency_ms=100),
+            enable_sound_effects=False,
+        )
+        speaker = SpeakerIdentity(display_name="Thiago")
+        self.assertNotIn("<audio", service.handle_launch(speaker=speaker).speech)
+        self.assertNotIn("<audio", service.handle_clear_history({}, speaker=speaker).speech)
+        self.assertNotIn("<audio", service.handle_handoff_to_alexa(speaker=speaker).speech)
+        self.assertNotIn("<audio", service.handle_stop(speaker=speaker).speech)
 
 
 if __name__ == "__main__":

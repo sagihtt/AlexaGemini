@@ -17,6 +17,7 @@ VALID_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 _VOICE_CANONICAL_MAP = {name.lower(): name for name in VALID_VOICE_NAMES}
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SKILL_ID_RE = re.compile(r"^amzn1\.ask\.skill\.[A-Za-z0-9-]+$")
+_VOICE_PITCH_RE = re.compile(r"^(?:|[+-]?\d{1,2}%|x-low|low|medium|high|x-high)$")
 
 DEFAULT_SYSTEM_PROMPT = (
     "Você é o Google Gemini atendendo em uma Echo Dot no Brasil a convite da Alexa. "
@@ -127,7 +128,9 @@ class AppConfig:
     max_speech_chars: int = 650
     enable_progressive_response: bool = False
     enable_expressive_ssml: bool = True
-    voice_name: str = "Camila"
+    enable_sound_effects: bool = True
+    voice_name: str = ""
+    voice_pitch: str = ""
     user_name: str = ""
     person_profiles: tuple[tuple[str, str], ...] = ()
     use_alexa_profile_name: bool = True
@@ -145,6 +148,7 @@ class AppConfig:
             self.voice_name.strip(),
         )
         object.__setattr__(self, "voice_name", canonical_voice)
+        object.__setattr__(self, "voice_pitch", self.voice_pitch.strip().lower())
         object.__setattr__(self, "user_name", self.user_name.strip())
         object.__setattr__(self, "alexa_skill_id", self.alexa_skill_id.strip())
         object.__setattr__(self, "log_level", self.log_level.strip().upper())
@@ -225,6 +229,12 @@ class AppConfig:
                 "A Alexa pt-BR aceita apenas 'Ricardo', 'Camila', 'Vitoria' ou vazio ''."
             )
 
+        if not _VOICE_PITCH_RE.match(self.voice_pitch):
+            raise ConfigError(
+                f"ALEXA_VOICE_PITCH inválido: {self.voice_pitch!r}. "
+                "Use vazio '', percentual como '-6%' ou '-8%', ou x-low/low/medium/high/x-high."
+            )
+
         if self.alexa_skill_id and not _SKILL_ID_RE.match(self.alexa_skill_id):
             raise ConfigError(
                 f"ALEXA_SKILL_ID inválido: {self.alexa_skill_id!r}. "
@@ -282,7 +292,9 @@ class AppConfig:
             max_speech_chars=get_int("ALEXA_MAX_SPEECH_CHARS", 650),
             enable_progressive_response=get_bool("ALEXA_ENABLE_PROGRESSIVE_RESPONSE", False),
             enable_expressive_ssml=get_bool("ALEXA_EXPRESSIVE_SSML", True),
-            voice_name=get_str("ALEXA_VOICE_NAME", "Camila"),
+            enable_sound_effects=get_bool("ALEXA_ENABLE_SOUND_EFFECTS", True),
+            voice_name=get_str("ALEXA_VOICE_NAME", ""),
+            voice_pitch=get_str("ALEXA_VOICE_PITCH", ""),
             user_name=get_str("ALEXA_USER_NAME", ""),
             person_profiles=person_profiles,
             use_alexa_profile_name=get_bool("ALEXA_USE_PROFILE_NAME", True),

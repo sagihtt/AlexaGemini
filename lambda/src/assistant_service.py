@@ -36,6 +36,10 @@ from src.persona import (
     build_unexpected_error_reply,
 )
 from src.speech_formatter import (
+    SFX_CLEAR,
+    SFX_EXIT,
+    SFX_LAUNCH,
+    attach_sound_effect,
     format_for_alexa_speech,
     format_for_card,
     format_plain_for_speech,
@@ -74,10 +78,21 @@ class AssistantService:
     ) -> SkillReply:
         voice = self._config.voice_name
         expressive = self._config.enable_expressive_ssml
+        voice_pitch = self._config.voice_pitch
         return SkillReply(
-            speech=format_plain_for_speech(plain_text, voice_name=voice, expressive=expressive),
+            speech=format_plain_for_speech(
+                plain_text,
+                voice_name=voice,
+                expressive=expressive,
+                voice_pitch=voice_pitch,
+            ),
             reprompt=(
-                format_plain_for_speech(reprompt, voice_name=voice, expressive=expressive)
+                format_plain_for_speech(
+                    reprompt,
+                    voice_name=voice,
+                    expressive=expressive,
+                    voice_pitch=voice_pitch,
+                )
                 if reprompt
                 else None
             ),
@@ -94,27 +109,39 @@ class AssistantService:
         reprompt_message: PersonalizedMessage | None = None,
         reprompt_plain: str | None = None,
         should_end_session: bool = False,
+        prefix_sound: str = "",
+        suffix_sound: str = "",
     ) -> SkillReply:
         voice = self._config.voice_name
         expressive = self._config.enable_expressive_ssml
+        voice_pitch = self._config.voice_pitch
         speech = render_personalized_ssml(
             message,
             speaker,
             voice_name=voice,
             expressive=expressive,
+            voice_pitch=voice_pitch,
         )
+        if self._config.enable_sound_effects and (prefix_sound or suffix_sound):
+            speech = attach_sound_effect(
+                speech,
+                prefix_sound=prefix_sound,
+                suffix_sound=suffix_sound,
+            )
         if reprompt_message is not None:
             reprompt = render_personalized_ssml(
                 reprompt_message,
                 speaker,
                 voice_name=voice,
                 expressive=expressive,
+                voice_pitch=voice_pitch,
             )
         elif reprompt_plain is not None:
             reprompt = format_plain_for_speech(
                 reprompt_plain,
                 voice_name=voice,
                 expressive=expressive,
+                voice_pitch=voice_pitch,
             )
         else:
             reprompt = None
@@ -130,7 +157,12 @@ class AssistantService:
     def handle_launch(self, speaker: SpeakerIdentity | None = None) -> SkillReply:
         """Saudação inicial personalizada ao entrar na conversa com o Gemini."""
         greeting, reprompt = build_launch_greeting(chooser=self._chooser)
-        return self._personalized_reply(greeting, speaker, reprompt_message=reprompt)
+        return self._personalized_reply(
+            greeting,
+            speaker,
+            reprompt_message=reprompt,
+            prefix_sound=SFX_LAUNCH,
+        )
 
     def handle_query(
         self,
@@ -190,18 +222,25 @@ class AssistantService:
         self._conversation.append_exchange(session_attributes, prompt, result.text)
         voice = self._config.voice_name
         expressive = self._config.enable_expressive_ssml
+        voice_pitch = self._config.voice_pitch
         speech = format_for_alexa_speech(
             result.text,
             max_chars=self._config.max_speech_chars,
             voice_name=voice,
             expressive=expressive,
+            voice_pitch=voice_pitch,
         )
         card_content = format_for_card(result.text, sources=result.sources)
         self._conversation.save_last_reply(session_attributes, speech, card_content)
 
         return SkillReply(
             speech=speech,
-            reprompt=format_plain_for_speech(reprompt_plain, voice_name=voice, expressive=expressive),
+            reprompt=format_plain_for_speech(
+                reprompt_plain,
+                voice_name=voice,
+                expressive=expressive,
+                voice_pitch=voice_pitch,
+            ),
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content,
         )
@@ -214,7 +253,12 @@ class AssistantService:
         """Apaga o histórico da sessão mantendo o canal aberto e preservando a conta."""
         self._conversation.clear(session_attributes)
         message, reprompt = build_clear_history_reply(chooser=self._chooser)
-        return self._personalized_reply(message, speaker, reprompt_message=reprompt)
+        return self._personalized_reply(
+            message,
+            speaker,
+            reprompt_message=reprompt,
+            prefix_sound=SFX_CLEAR,
+        )
 
     def handle_repeat(
         self,
@@ -238,6 +282,7 @@ class AssistantService:
                 reprompt_plain,
                 voice_name=self._config.voice_name,
                 expressive=self._config.enable_expressive_ssml,
+                voice_pitch=self._config.voice_pitch,
             ),
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content,
@@ -263,6 +308,7 @@ class AssistantService:
             build_handoff_to_alexa(chooser=self._chooser),
             speaker,
             should_end_session=True,
+            suffix_sound=SFX_EXIT,
         )
 
     def handle_stop(self, speaker: SpeakerIdentity | None = None) -> SkillReply:
@@ -271,4 +317,5 @@ class AssistantService:
             build_stop_goodbye(chooser=self._chooser),
             speaker,
             should_end_session=True,
+            suffix_sound=SFX_EXIT,
         )

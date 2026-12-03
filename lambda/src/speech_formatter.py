@@ -10,6 +10,9 @@ from src.models import GroundingSource, PersonalizedMessage, SpeakerIdentity
 from src.persona import sanitize_person_id, sanitize_user_name
 
 MAX_ALEXA_CARD_CHARS = 7500
+SFX_LAUNCH = "soundbank://soundlibrary/scifi/amzn_sfx_scifi_sheilds_up_01"
+SFX_CLEAR = "soundbank://soundlibrary/scifi/amzn_sfx_scifi_radar_high_ping_01"
+SFX_EXIT = "soundbank://soundlibrary/ui/gameshow/amzn_ui_sfx_gameshow_neutral_response_01"
 
 _CODE_BLOCK_RE = re.compile(r"```[\s\S]*?```")
 _FENCE_RE = re.compile(r"```[a-zA-Z0-9_+-]*\n?")
@@ -177,6 +180,29 @@ def wrap_ssml_speak(ssml_body: str) -> str:
     return f"<speak>{cleaned}</speak>"
 
 
+def build_audio_tag(sound_uri: str) -> str:
+    """Gera a tag SSML <audio> para um recurso válido da Sound Library."""
+    cleaned = sound_uri.strip()
+    if not cleaned:
+        return ""
+    return f'<audio src="{cleaned}"/>'
+
+
+def attach_sound_effect(
+    ssml_body: str,
+    *,
+    prefix_sound: str = "",
+    suffix_sound: str = "",
+) -> str:
+    """Anexa efeitos sonoros fora de <voice> sem alterar o texto nem cartões."""
+    cleaned = ssml_body.strip()
+    if not cleaned:
+        return ""
+    prefix = build_audio_tag(prefix_sound)
+    suffix = build_audio_tag(suffix_sound)
+    return f"{prefix}{cleaned}{suffix}"
+
+
 def _split_sentences(text: str) -> list[str]:
     """Divide texto já escapado em frases preservando tags XML, números e abreviações."""
     sentences: list[str] = []
@@ -203,22 +229,44 @@ def _split_sentences(text: str) -> list[str]:
     return sentences if sentences or not length else []
 
 
-def apply_expressive_ssml(escaped_text: str) -> str:
+def apply_expressive_ssml(escaped_text: str, *, base_pitch: str = "") -> str:
     """Adiciona prosódia leve para perguntas/exclamações e pausas entre frases."""
     cleaned = escaped_text.strip()
     if not cleaned:
         return ""
 
+    pitch = base_pitch.strip().lower()
     styled_parts: list[str] = []
     for sentence in _split_sentences(cleaned):
         if sentence.endswith("!"):
-            styled_parts.append(f'<prosody pitch="+4%" rate="104%">{sentence}</prosody>')
+            exclaim_pitch = pitch or "+4%"
+            styled_parts.append(f'<prosody pitch="{exclaim_pitch}" rate="104%">{sentence}</prosody>')
         elif sentence.endswith("?"):
-            styled_parts.append(f'<prosody pitch="+3%" rate="101%">{sentence}</prosody>')
+            question_pitch = pitch or "+3%"
+            styled_parts.append(f'<prosody pitch="{question_pitch}" rate="101%">{sentence}</prosody>')
+        elif pitch:
+            styled_parts.append(f'<prosody pitch="{pitch}">{sentence}</prosody>')
         else:
             styled_parts.append(sentence)
 
     return '<break time="220ms"/>'.join(styled_parts)
+
+
+def _apply_speech_style(
+    escaped_text: str,
+    *,
+    expressive: bool = False,
+    voice_pitch: str = "",
+) -> str:
+    cleaned = escaped_text.strip()
+    if not cleaned:
+        return ""
+    pitch = voice_pitch.strip().lower()
+    if expressive:
+        return apply_expressive_ssml(cleaned, base_pitch=pitch)
+    if pitch:
+        return f'<prosody pitch="{pitch}">{cleaned}</prosody>'
+    return cleaned
 
 
 def format_plain_for_speech(
@@ -226,14 +274,13 @@ def format_plain_for_speech(
     voice_name: str = "",
     *,
     expressive: bool = False,
+    voice_pitch: str = "",
 ) -> str:
     """Escapa texto simples para SSML e aplica entonação e voz configurada."""
     cleaned = _ALL_WHITESPACE_RE.sub(" ", text).strip()
     if not cleaned:
         return ""
-    body = escape(cleaned)
-    if expressive:
-        body = apply_expressive_ssml(body)
+    body = _apply_speech_style(escape(cleaned), expressive=expressive, voice_pitch=voice_pitch)
     return wrap_ssml_voice(body, voice_name=voice_name)
 
 
@@ -243,6 +290,7 @@ def render_personalized_ssml(
     *,
     voice_name: str = "",
     expressive: bool = False,
+    voice_pitch: str = "",
 ) -> str:
     """Renderiza fala SSML priorizando <alexa:name> por Voice ID e depois nome fixo."""
     person_id = sanitize_person_id(speaker.person_id) if speaker else None
@@ -251,8 +299,7 @@ def render_personalized_ssml(
         normalized_template = _ALL_WHITESPACE_RE.sub(" ", message.named_template).strip()
         segments = [escape(part) for part in normalized_template.split("{name}")]
         body = name_tag.join(segments)
-        if expressive:
-            body = apply_expressive_ssml(body)
+        body = _apply_speech_style(body, expressive=expressive, voice_pitch=voice_pitch)
         return wrap_ssml_voice(body, voice_name=voice_name)
 
     display_name = sanitize_user_name(speaker.display_name) if speaker else None
@@ -261,12 +308,14 @@ def render_personalized_ssml(
             message.named_template.format(name=display_name),
             voice_name=voice_name,
             expressive=expressive,
+            voice_pitch=voice_pitch,
         )
 
     return format_plain_for_speech(
         message.generic_text,
         voice_name=voice_name,
         expressive=expressive,
+        voice_pitch=voice_pitch,
     )
 
 
@@ -288,6 +337,7 @@ def format_for_alexa_speech(
     voice_name: str = "",
     *,
     expressive: bool = False,
+    voice_pitch: str = "",
 ) -> str:
     """Prepara a resposta do Gemini para o motor TTS/SSML da Alexa."""
     plain = strip_markdown(text)
@@ -296,11 +346,10 @@ def format_for_alexa_speech(
             "Não encontrei uma resposta para isso.",
             voice_name=voice_name,
             expressive=expressive,
+            voice_pitch=voice_pitch,
         )
     shortened = truncate_smart(plain, max_chars=max_chars)
-    body = escape(shortened)
-    if expressive:
-        body = apply_expressive_ssml(body)
+    body = _apply_speech_style(escape(shortened), expressive=expressive, voice_pitch=voice_pitch)
     return wrap_ssml_voice(body, voice_name=voice_name)
 
 

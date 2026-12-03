@@ -117,7 +117,12 @@ class PersonaTest(unittest.TestCase):
             self.assertIn("{name}", msg.named_template)
             self.assertNotIn("{name}", msg.generic_text)
             for speaker in speakers:
-                ssml = render_personalized_ssml(msg, speaker, voice_name="Ricardo")
+                ssml = render_personalized_ssml(
+                    msg,
+                    speaker,
+                    voice_name="Camila",
+                    expressive=True,
+                )
                 ET.fromstring(f'<speak xmlns:alexa="https://developer.amazon.com/alexa">{ssml}</speak>')
                 card = render_personalized_card(msg, speaker)
                 self.assertNotIn("<voice", card)

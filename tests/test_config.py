@@ -26,7 +26,8 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.request_timeout_sec, 4.8)
         self.assertEqual(cfg.total_budget_sec, 7.2)
         self.assertEqual(cfg.min_fallback_budget_sec, 1.6)
-        self.assertEqual(cfg.voice_name, "Ricardo")
+        self.assertEqual(cfg.voice_name, "Camila")
+        self.assertTrue(cfg.enable_expressive_ssml)
         self.assertEqual(cfg.user_name, "")
         self.assertEqual(cfg.person_profiles, ())
         self.assertTrue(cfg.use_alexa_profile_name)
@@ -66,6 +67,7 @@ class AppConfigTest(unittest.TestCase):
                 "ALEXA_MAX_SESSION_BYTES": "10000",
                 "ALEXA_MAX_SPEECH_CHARS": "500",
                 "ALEXA_ENABLE_PROGRESSIVE_RESPONSE": "true",
+                "ALEXA_EXPRESSIVE_SSML": "false",
                 "ALEXA_VOICE_NAME": "vitoria",
                 "ALEXA_USER_NAME": "Thiago",
                 "ALEXA_PERSON_PROFILES": "amzn1.ask.person.P1=Thiago;amzn1.ask.person.P2=Ana:curta",
@@ -82,6 +84,7 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.max_output_tokens, 768)
         self.assertEqual(cfg.min_fallback_budget_sec, 1.9)
         self.assertTrue(cfg.enable_progressive_response)
+        self.assertFalse(cfg.enable_expressive_ssml)
         self.assertEqual(cfg.voice_name, "Vitoria")
         self.assertEqual(cfg.user_name, "Thiago")
         self.assertEqual(cfg.get_person_profile_raw("amzn1.ask.person.P2"), "Ana:curta")

@@ -56,7 +56,7 @@ class StubGeminiClient:
 def _service_with(
     outcome: GeminiResponse | Exception,
     *,
-    voice_name: str = "Ricardo",
+    voice_name: str = "Camila",
 ) -> tuple[AssistantService, StubGeminiClient]:
     cfg = AppConfig(api_key="AIzaTestKey12345678901234567890", voice_name=voice_name)
     stub = StubGeminiClient(outcome)
@@ -79,11 +79,13 @@ class AssistantServiceTest(unittest.TestCase):
 
         self.assertEqual(
             reply.speech,
-            '<voice name="Ricardo">Opa, a Alexa me chamou, precisa de algo, '
-            '<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>?</voice>',
+            '<voice name="Camila"><prosody pitch="+3%" rate="101%">'
+            'Opa, a Alexa me chamou, precisa de algo, '
+            '<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>?</prosody></voice>',
         )
         self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo?")
         self.assertNotIn("<alexa:name", reply.card_content)
+        self.assertNotIn("<prosody", reply.card_content)
         self.assertIn("<alexa:name", reply.reprompt or "")
         self.assertFalse(reply.should_end_session)
 
@@ -96,10 +98,12 @@ class AssistantServiceTest(unittest.TestCase):
 
         self.assertEqual(
             reply.speech,
-            '<voice name="Ricardo">Opa, a Alexa me chamou, precisa de algo, Thiago?</voice>',
+            '<voice name="Camila"><prosody pitch="+3%" rate="101%">'
+            "Opa, a Alexa me chamou, precisa de algo, Thiago?</prosody></voice>",
         )
         self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo, Thiago?")
-        self.assertIn('<voice name="Ricardo">', reply.reprompt or "")
+        self.assertIn('<voice name="Camila">', reply.reprompt or "")
+        self.assertIn('<break time="220ms"/>', reply.reprompt or "")
 
     def test_query_updates_history_forwards_speaker_profile_and_preserves_account(self) -> None:
         response = GeminiResponse(
@@ -121,7 +125,7 @@ class AssistantServiceTest(unittest.TestCase):
         )
         self.assertEqual(
             first.speech,
-            '<voice name="Ricardo">Brasília é a capital do Brasil.</voice>',
+            '<voice name="Camila">Brasília é a capital do Brasil.</voice>',
         )
         self.assertIn("IBGE (https://ibge.gov.br)", first.card_content)
         self.assertNotIn("<voice", first.card_content)
@@ -179,7 +183,7 @@ class AssistantServiceTest(unittest.TestCase):
                 session: dict[str, Any] = {}
                 reply = service.handle_query("PerguntarIntent", "teste", session, speaker=speaker)
                 self.assertIn(expected_fragment, reply.speech)
-                self.assertIn('<voice name="Ricardo">', reply.speech)
+                self.assertIn('<voice name="Camila">', reply.speech)
                 self.assertEqual(session, {})
                 self.assertFalse(reply.should_end_session)
                 if isinstance(exc, GeminiTimeoutError):
@@ -195,7 +199,7 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertTrue(handoff.should_end_session)
         self.assertIn("Alexa", handoff.speech)
         self.assertIn(expected_tag, handoff.speech)
-        self.assertIn('<voice name="Ricardo">', handoff.speech)
+        self.assertIn('<voice name="Camila">', handoff.speech)
         self.assertNotIn("<alexa:name", handoff.card_content)
 
         self.assertIn("chame a Alexa", service.handle_help().speech)

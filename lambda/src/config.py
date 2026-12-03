@@ -20,8 +20,8 @@ _SKILL_ID_RE = re.compile(r"^amzn1\.ask\.skill\.[A-Za-z0-9-]+$")
 
 DEFAULT_SYSTEM_PROMPT = (
     "Você é o Google Gemini atendendo em uma Echo Dot no Brasil a convite da Alexa. "
-    "Responda em português do Brasil de forma natural, leve e direta, "
-    "em no máximo 3 frases curtas adequadas para leitura em voz alta. "
+    "Responda em português do Brasil de forma natural, leve e expressiva, "
+    "usando pontuação clara para leitura em voz alta em no máximo 3 frases curtas. "
     "Não use markdown, asteriscos, marcadores de lista, links ou emojis."
 )
 
@@ -126,7 +126,8 @@ class AppConfig:
     max_session_bytes: int = 12000
     max_speech_chars: int = 650
     enable_progressive_response: bool = False
-    voice_name: str = "Ricardo"
+    enable_expressive_ssml: bool = True
+    voice_name: str = "Camila"
     user_name: str = ""
     person_profiles: tuple[tuple[str, str], ...] = ()
     use_alexa_profile_name: bool = True
@@ -280,7 +281,8 @@ class AppConfig:
             max_session_bytes=get_int("ALEXA_MAX_SESSION_BYTES", 12000),
             max_speech_chars=get_int("ALEXA_MAX_SPEECH_CHARS", 650),
             enable_progressive_response=get_bool("ALEXA_ENABLE_PROGRESSIVE_RESPONSE", False),
-            voice_name=get_str("ALEXA_VOICE_NAME", "Ricardo"),
+            enable_expressive_ssml=get_bool("ALEXA_EXPRESSIVE_SSML", True),
+            voice_name=get_str("ALEXA_VOICE_NAME", "Camila"),
             user_name=get_str("ALEXA_USER_NAME", ""),
             person_profiles=person_profiles,
             use_alexa_profile_name=get_bool("ALEXA_USE_PROFILE_NAME", True),

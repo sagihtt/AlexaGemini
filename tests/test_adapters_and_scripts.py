@@ -251,7 +251,7 @@ class AdaptersAndScriptsTest(unittest.TestCase):
             with patch.dict(os.environ, {"GEMINI_API_KEY": ""}, clear=False):
                 lambda_function.reset_cached_handler()
                 out = lambda_function.lambda_handler(misconfigured_hi, None)
-            self.assertIn('<voice name="Ricardo">', out["speech"])
+            self.assertIn('<voice name="Camila">', out["speech"])
             self.assertTrue(out["should_end_session"])
 
             # 2. Testa todos os handlers + ALEXA_SKILL_ID

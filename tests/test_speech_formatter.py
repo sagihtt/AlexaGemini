@@ -9,6 +9,7 @@ import tests  # noqa: F401
 
 from src.models import GroundingSource, PersonalizedMessage, SpeakerIdentity
 from src.speech_formatter import (
+    apply_expressive_ssml,
     format_for_alexa_speech,
     format_for_card,
     format_plain_for_speech,
@@ -138,6 +139,36 @@ class SpeechFormatterTest(unittest.TestCase):
         self.assertEqual(
             render_personalized_ssml(msg, None, voice_name="Ricardo"),
             '<voice name="Ricardo">Opa, A &amp; B chamou, precisa de algo?</voice>',
+        )
+
+    def test_apply_expressive_ssml_styles_questions_exclamations_and_preserves_numbers(self) -> None:
+        styled = format_for_alexa_speech(
+            "Opa! Tudo bem? O Dr. Silva pagou R$ 1.450,00.",
+            voice_name="Camila",
+            expressive=True,
+        )
+        expected = (
+            '<voice name="Camila">'
+            '<prosody pitch="+4%" rate="104%">Opa!</prosody>'
+            '<break time="220ms"/>'
+            '<prosody pitch="+3%" rate="101%">Tudo bem?</prosody>'
+            '<break time="220ms"/>'
+            "O Dr. Silva pagou R$ 1.450,00."
+            "</voice>"
+        )
+        self.assertEqual(styled, expected)
+        ET.fromstring(f"<speak>{styled}</speak>")
+
+        styled_person = apply_expressive_ssml(
+            'Cheguei! Tudo bem, <alexa:name type="first" personId="amzn1.ask.person.ABC"/>?'
+        )
+        self.assertIn('<prosody pitch="+4%" rate="104%">Cheguei!</prosody>', styled_person)
+        self.assertIn(
+            '<prosody pitch="+3%" rate="101%">Tudo bem, <alexa:name type="first" personId="amzn1.ask.person.ABC"/>?</prosody>',
+            styled_person,
+        )
+        ET.fromstring(
+            f'<speak xmlns:alexa="https://developer.amazon.com/alexa"><voice name="Camila">{styled_person}</voice></speak>'
         )
 
     def test_format_for_card_preserves_tilde_and_snake_case_and_caps_max_chars(self) -> None:

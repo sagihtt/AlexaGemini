@@ -73,9 +73,14 @@ class AssistantService:
         should_end_session: bool = False,
     ) -> SkillReply:
         voice = self._config.voice_name
+        expressive = self._config.enable_expressive_ssml
         return SkillReply(
-            speech=format_plain_for_speech(plain_text, voice_name=voice),
-            reprompt=format_plain_for_speech(reprompt, voice_name=voice) if reprompt else None,
+            speech=format_plain_for_speech(plain_text, voice_name=voice, expressive=expressive),
+            reprompt=(
+                format_plain_for_speech(reprompt, voice_name=voice, expressive=expressive)
+                if reprompt
+                else None
+            ),
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content if card_content is not None else plain_text,
             should_end_session=should_end_session,
@@ -91,11 +96,26 @@ class AssistantService:
         should_end_session: bool = False,
     ) -> SkillReply:
         voice = self._config.voice_name
-        speech = render_personalized_ssml(message, speaker, voice_name=voice)
+        expressive = self._config.enable_expressive_ssml
+        speech = render_personalized_ssml(
+            message,
+            speaker,
+            voice_name=voice,
+            expressive=expressive,
+        )
         if reprompt_message is not None:
-            reprompt = render_personalized_ssml(reprompt_message, speaker, voice_name=voice)
+            reprompt = render_personalized_ssml(
+                reprompt_message,
+                speaker,
+                voice_name=voice,
+                expressive=expressive,
+            )
         elif reprompt_plain is not None:
-            reprompt = format_plain_for_speech(reprompt_plain, voice_name=voice)
+            reprompt = format_plain_for_speech(
+                reprompt_plain,
+                voice_name=voice,
+                expressive=expressive,
+            )
         else:
             reprompt = None
 
@@ -169,17 +189,19 @@ class AssistantService:
 
         self._conversation.append_exchange(session_attributes, prompt, result.text)
         voice = self._config.voice_name
+        expressive = self._config.enable_expressive_ssml
         speech = format_for_alexa_speech(
             result.text,
             max_chars=self._config.max_speech_chars,
             voice_name=voice,
+            expressive=expressive,
         )
         card_content = format_for_card(result.text, sources=result.sources)
         self._conversation.save_last_reply(session_attributes, speech, card_content)
 
         return SkillReply(
             speech=speech,
-            reprompt=format_plain_for_speech(reprompt_plain, voice_name=voice),
+            reprompt=format_plain_for_speech(reprompt_plain, voice_name=voice, expressive=expressive),
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content,
         )
@@ -212,7 +234,11 @@ class AssistantService:
         reprompt_plain = build_reprompt(chooser=self._chooser)
         return SkillReply(
             speech=speech,
-            reprompt=format_plain_for_speech(reprompt_plain, voice_name=self._config.voice_name),
+            reprompt=format_plain_for_speech(
+                reprompt_plain,
+                voice_name=self._config.voice_name,
+                expressive=self._config.enable_expressive_ssml,
+            ),
             card_title=DEFAULT_CARD_TITLE,
             card_content=card_content,
         )

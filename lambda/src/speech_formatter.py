@@ -10,7 +10,7 @@ from src.models import GroundingSource, PersonalizedMessage, SpeakerIdentity
 from src.persona import sanitize_person_id, sanitize_user_name
 
 MAX_ALEXA_CARD_CHARS = 7500
-SFX_LAUNCH = "soundbank://soundlibrary/scifi/amzn_sfx_scifi_sheilds_up_01"
+SFX_LAUNCH = "soundbank://soundlibrary/ui/gameshow/amzn_ui_sfx_gameshow_neutral_response_01"
 SFX_CLEAR = "soundbank://soundlibrary/scifi/amzn_sfx_scifi_radar_high_ping_01"
 SFX_EXIT = "soundbank://soundlibrary/ui/gameshow/amzn_ui_sfx_gameshow_neutral_response_01"
 

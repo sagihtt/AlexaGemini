@@ -102,6 +102,11 @@ _HANDOFF_COMMANDS = frozenset(
         "chame ela",
         "devolve pra ela",
         "passa pra ela",
+        "chama sua irmã",
+        "chama sua gêmea",
+        "devolve pra sua irmã",
+        "tchau gêmea",
+        "valeu gêmea",
         "tchau gemini",
         "valeu gemini",
     }
@@ -125,7 +130,7 @@ def _ssml_to_plain_speech(ssml: str, fallback_name: str = "") -> str:
 def _speak_local_tts(
     ssml: str,
     *,
-    voice_name: str = "Ricardo",
+    voice_name: str = "",
     fallback_name: str = "",
 ) -> None:
     """Reproduz a resposta em voz alta no Windows usando SAPI nativo sem custo de API."""
@@ -240,14 +245,14 @@ def _route_utterance(text: str) -> tuple[str, str | None]:
         if lowered.startswith(prefix):
             remainder = stripped[len(prefix) :].strip()
             return intent_name, remainder or None
-    return "PerguntarIntent", stripped
+    return "ConversaLivreIntent", stripped
 
 
 def _print_reply(
     reply: SkillReply,
     *,
     speak_audio: bool = False,
-    voice_name: str = "Ricardo",
+    voice_name: str = "",
     fallback_name: str = "",
 ) -> None:
     print(f"\n[Alexa SSML Fala ({len(reply.speech)} chars)]: {reply.speech}")

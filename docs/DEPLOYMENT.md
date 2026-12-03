@@ -28,11 +28,7 @@ Você tem duas formas de colocar este código na sua conta Amazon. As duas funci
 4. Na aba **Build** > **Interaction Model** > **JSON Editor**:
    - Cole o conteúdo completo de [`skill-package/interactionModels/custom/pt-BR.json`](../skill-package/interactionModels/custom/pt-BR.json).
    - Clique em **Save** e depois em **Build Skill**.
-5. Na aba **Code**, replique os arquivos da pasta `lambda/` do repositório:
-   - Mantenha `lambda/requirements.txt` (`ask-sdk-core>=1.19.0`).
-   - Substitua `lambda/lambda_function.py`.
-   - Crie a subpasta `src/` dentro de `lambda/` e envie todos os arquivos de `lambda/src/`.
-   - Crie `lambda/local_secrets.py` copiando de `lambda/local_secrets.example.py` e coloque sua chave real em `GEMINI_API_KEY`.
+5. Na raiz local do projeto, preencha `.env` e gere os pacotes prontos com `python scripts/build_alexa_zip.py`. Na aba **Code** do console da Alexa, clique em **Import Code**, envie `dist/alexa-hosted-lambda.zip` (voz neural nativa da Alexa + efeitos sonoros da ASK Sound Library, ou `dist/alexa-hosted-lambda-google-tts.zip` para voz neural masculina do Google Cloud TTS em 48 kbps).
 6. Clique em **Save** e depois em **Deploy**.
 7. Vá até a aba **Test** e mude o seletor do topo de `Off` para **Development**.
 8. No app **Amazon Alexa** do celular (**Mais > Skills e Jogos > Suas Skills > Dev > Assistente Gemini > Configurações > Gerenciar permissões**), autorize **Personalização de skills** e **Nome do cliente**.
@@ -72,11 +68,11 @@ O template [`infrastructure/cfn-deployer/skill-stack.yaml`](../infrastructure/cf
 
 Fale diretamente para a sua Echo Dot (ela precisa estar vinculada à mesma conta Amazon):
 
-1. *"Alexa, abrir assistente gemini"* (ou *"Alexa, chama o gemini"* se criou a rotina do [GUIA_ECHO_DOT_5.md](GUIA_ECHO_DOT_5.md)).
-2. Após ouvir *"Opa, a Alexa me chamou, precisa de algo?"* (com seu nome e voz masculina do Ricardo), pergunte: *"Como funciona um motor elétrico?"*
-3. Faça uma pergunta de continuação para testar a memória: *"Me diz quais são as principais partes dele"*
+1. *"Alexa, abrir assistente gemini"* (ou *"Alexa, chama sua gêmea"* / *"Alexa, chama o gemini"* se criou a rotina do [GUIA_ECHO_DOT_5.md](GUIA_ECHO_DOT_5.md)).
+2. Após ouvir o efeito sonoro de entrada e a saudação com seu nome (na voz neural nativa da Alexa brincando que é a irmã gêmea dela), pergunte naturalmente: *"Como funciona um motor elétrico?"* ou qualquer frase livre.
+3. Faça uma pergunta de continuação para testar a memória: *"Quais são as principais partes dele?"*
 4. Diga *"repetir"* para ouvir novamente ou *"nova conversa"* para zerar o histórico.
-5. Diga *"chama ela"*, *"devolve pra ela"*, *"tchau gemini"* ou *"parar"* para encerrar.
+5. Diga *"chama ela"*, *"chama sua irmã"*, *"devolve pra ela"*, *"tchau gêmea"* ou *"parar"* para encerrar.
 
 ---
 

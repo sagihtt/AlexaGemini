@@ -27,7 +27,13 @@ from src.exceptions import (
     GeminiServiceError,
     GeminiTimeoutError,
 )
-from src.gemini_client import BRAZIL_TZ, GeminiClient, HttpResponse, UrllibHttpTransport
+from src.gemini_client import (
+    BRAZIL_TZ,
+    GeminiClient,
+    HttpResponse,
+    PooledHttpTransport,
+    UrllibHttpTransport,
+)
 from src.models import Turn
 
 
@@ -162,9 +168,9 @@ class UrllibHttpTransportTest(unittest.TestCase):
         class LegacySocketTimeout(OSError):
             """Emula socket.timeout no Python 3.8 (não herda de TimeoutError)."""
 
-        with (
-            patch.object(socket, "timeout", LegacySocketTimeout),
-            patch("urllib.request.urlopen", side_effect=LegacySocketTimeout("read timed out")),
+        with patch.object(socket, "timeout", LegacySocketTimeout), patch(
+            "urllib.request.urlopen",
+            side_effect=LegacySocketTimeout("read timed out"),
         ):
             with self.assertRaises(GeminiTimeoutError):
                 transport.post_json("https://example.com", {}, {}, 3.0)
@@ -183,6 +189,44 @@ class UrllibHttpTransportTest(unittest.TestCase):
             with self.assertRaises(GeminiServiceError) as ctx:
                 transport.post_json("https://example.com", {}, {}, 3.0)
             self.assertTrue(ctx.exception.retryable)
+
+    def test_pooled_http_transport_maps_responses_and_errors(self) -> None:
+        import urllib3
+
+        class DummyPool:
+            def __init__(self, outcome: Any) -> None:
+                self.outcome = outcome
+
+            def request(self, *args: Any, **kwargs: Any) -> Any:
+                if isinstance(self.outcome, Exception):
+                    raise self.outcome
+                return self.outcome
+
+        class DummyResp:
+            status = 200
+            data = b'{"pooled": true}'
+
+        ok_res = PooledHttpTransport(pool_manager=DummyPool(DummyResp())).post_json(
+            "https://example.com",
+            {"X": "1"},
+            {"a": 1},
+            2.0,
+        )
+        self.assertEqual(ok_res.status_code, 200)
+        self.assertEqual(ok_res.body, '{"pooled": true}')
+
+        timeout_transport = PooledHttpTransport(
+            pool_manager=DummyPool(urllib3.exceptions.ReadTimeoutError(None, "u", "timeout"))  # type: ignore[arg-type]
+        )
+        with self.assertRaises(GeminiTimeoutError):
+            timeout_transport.post_json("https://example.com", {}, {}, 1.0)
+
+        net_transport = PooledHttpTransport(
+            pool_manager=DummyPool(urllib3.exceptions.ProtocolError("Connection reset"))
+        )
+        with self.assertRaises(GeminiServiceError) as ctx:
+            net_transport.post_json("https://example.com", {}, {}, 1.0)
+        self.assertTrue(ctx.exception.retryable)
 
 
 class GeminiClientTest(unittest.TestCase):

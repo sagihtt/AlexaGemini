@@ -42,7 +42,12 @@ class FakeTransport:
 
 
 class FakeStorage:
-    def __init__(self, *, pre_existing: dict[str, bytes] | None = None, fail_put: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        pre_existing: dict[str, bytes] | None = None,
+        fail_put: bool = False,
+    ) -> None:
         self.objects: dict[str, bytes] = dict(pre_existing or {})
         self.fail_put = fail_put
         self.exists_calls: list[str] = []
@@ -113,8 +118,9 @@ class GoogleTtsTest(unittest.TestCase):
         self.assertEqual(encoder_inputs, [wav_raw])
 
         saved_key = storage.put_calls[0]
-        self.assertTrue(saved_key.startswith("Media/tts/v2/"))
+        self.assertTrue(saved_key.startswith("Media/tts/v2/static/"))
         self.assertEqual(storage.objects[saved_key], mp3_encoded)
+        self.assertEqual(storage.presign_calls[0][1], 900)
 
         audio_tag = build_audio_tag(url)
         self.assertIn("&amp;X-Amz-Signature=abc", audio_tag)
@@ -124,6 +130,21 @@ class GoogleTtsTest(unittest.TestCase):
         self.assertEqual(url_cached, url)
         self.assertEqual(len(transport.calls), 1)
         self.assertEqual(len(storage.put_calls), 1)
+
+        # Respostas dinâmicas (cacheable=False) usam buffer circular de 8 slots sem poluir S3
+        dyn_synth = GoogleTtsSynthesizer(
+            config=_tts_config(),
+            transport=FakeTransport(
+                HttpResponse(status_code=200, body=json.dumps({"audioContent": b64}))
+            ),
+            storage=FakeStorage(),
+            mp3_encoder=fake_encoder,
+        )
+        for idx in range(10):
+            dyn_synth.synthesize_to_url(f"Frase dinâmica {idx}", cacheable=False)
+        self.assertEqual(len(dyn_synth._known_keys), 0)
+        self.assertEqual(dyn_synth._storage.put_calls[0], "Media/tts/v2/live/slot_0.mp3")  # type: ignore[union-attr]
+        self.assertEqual(dyn_synth._storage.put_calls[8], "Media/tts/v2/live/slot_0.mp3")  # type: ignore[union-attr]
 
     def test_reuses_s3_object_on_cold_start_when_cacheable(self) -> None:
         b64 = base64.b64encode(b"audio").decode("ascii")
@@ -169,7 +190,7 @@ class GoogleTtsTest(unittest.TestCase):
         self.assertIsNone(result)
         self.assertEqual(len(transport.calls), 0)
 
-    def test_returns_none_gracefully_on_http_error_timeout_missing_bucket_and_s3_error(self) -> None:
+    def test_returns_none_on_http_error_timeout_missing_bucket_and_s3_error(self) -> None:
         # 1. HTTP 403
         synth_403 = GoogleTtsSynthesizer(
             config=_tts_config(),

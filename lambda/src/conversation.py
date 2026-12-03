@@ -132,6 +132,8 @@ class ConversationManager:
         session_attributes: dict[str, Any],
         user_text: str,
         model_text: str,
+        *,
+        enforce_budget: bool = True,
     ) -> list[Turn]:
         """Registra um par pergunta/resposta e aplica corte por turnos e bytes totais."""
         if self._max_turns == 0:
@@ -154,7 +156,9 @@ class ConversationManager:
             turns = turns[1:]
 
         session_attributes[HISTORY_KEY] = [turn.to_session_dict() for turn in turns]
-        return self._enforce_total_session_budget(session_attributes)
+        if enforce_budget:
+            return self._enforce_total_session_budget(session_attributes)
+        return turns
 
     def save_last_reply(
         self,
@@ -166,6 +170,25 @@ class ConversationManager:
         session_attributes[LAST_SPEECH_KEY] = speech
         session_attributes[LAST_CARD_KEY] = card_content
         self._enforce_total_session_budget(session_attributes)
+
+    def record_exchange_and_reply(
+        self,
+        session_attributes: dict[str, Any],
+        user_text: str,
+        model_text: str,
+        speech: str,
+        card_content: str,
+    ) -> list[Turn]:
+        """Atualiza histórico e última resposta podando o orçamento da sessão uma única vez."""
+        self.append_exchange(
+            session_attributes,
+            user_text,
+            model_text,
+            enforce_budget=False,
+        )
+        session_attributes[LAST_SPEECH_KEY] = speech
+        session_attributes[LAST_CARD_KEY] = card_content
+        return self._enforce_total_session_budget(session_attributes)
 
     def get_last_reply(self, session_attributes: dict[str, Any]) -> tuple[str, str] | None:
         """Retorna (speech, card_content) da última interação se disponível."""

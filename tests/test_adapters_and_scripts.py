@@ -354,7 +354,7 @@ class AdaptersAndScriptsTest(unittest.TestCase):
         )
         self.assertEqual(
             _route_utterance("frase livre qualquer"),
-            ("PerguntarIntent", "frase livre qualquer"),
+            ("ConversaLivreIntent", "frase livre qualquer"),
         )
         self.assertEqual(
             _ssml_to_plain_speech(

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
 from dataclasses import dataclass
+from typing import Mapping
 
 from src.exceptions import ConfigError
 from src.persona import sanitize_person_id
@@ -144,9 +144,9 @@ class AppConfig:
     enable_google_search: bool = True
     temperature: float = 0.7
     max_output_tokens: int = 1024
-    request_timeout_sec: float = 4.8
-    total_budget_sec: float = 7.2
-    min_fallback_budget_sec: float = 1.6
+    request_timeout_sec: float = 5.4
+    total_budget_sec: float = 7.4
+    min_fallback_budget_sec: float = 1.5
     max_history_turns: int = 6
     max_session_bytes: int = 12000
     max_speech_chars: int = 650
@@ -352,9 +352,9 @@ class AppConfig:
             enable_google_search=get_bool("GEMINI_ENABLE_GOOGLE_SEARCH", True),
             temperature=get_float("GEMINI_TEMPERATURE", 0.7),
             max_output_tokens=get_int("GEMINI_MAX_OUTPUT_TOKENS", 1024),
-            request_timeout_sec=get_float("GEMINI_REQUEST_TIMEOUT_SEC", 4.8),
-            total_budget_sec=get_float("GEMINI_TOTAL_BUDGET_SEC", 7.2),
-            min_fallback_budget_sec=get_float("GEMINI_MIN_FALLBACK_BUDGET_SEC", 1.6),
+            request_timeout_sec=get_float("GEMINI_REQUEST_TIMEOUT_SEC", 5.4),
+            total_budget_sec=get_float("GEMINI_TOTAL_BUDGET_SEC", 7.4),
+            min_fallback_budget_sec=get_float("GEMINI_MIN_FALLBACK_BUDGET_SEC", 1.5),
             max_history_turns=get_int("ALEXA_MAX_HISTORY_TURNS", 6),
             max_session_bytes=get_int("ALEXA_MAX_SESSION_BYTES", 12000),
             max_speech_chars=get_int("ALEXA_MAX_SPEECH_CHARS", 650),

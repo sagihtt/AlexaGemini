@@ -23,9 +23,9 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.thinking_level, "low")
         self.assertTrue(cfg.enable_google_search)
         self.assertEqual(cfg.max_output_tokens, 1024)
-        self.assertEqual(cfg.request_timeout_sec, 4.8)
-        self.assertEqual(cfg.total_budget_sec, 7.2)
-        self.assertEqual(cfg.min_fallback_budget_sec, 1.6)
+        self.assertEqual(cfg.request_timeout_sec, 5.4)
+        self.assertEqual(cfg.total_budget_sec, 7.4)
+        self.assertEqual(cfg.min_fallback_budget_sec, 1.5)
         self.assertEqual(cfg.voice_name, "")
         self.assertEqual(cfg.voice_pitch, "")
         self.assertTrue(cfg.enable_expressive_ssml)
@@ -49,9 +49,8 @@ class AppConfigTest(unittest.TestCase):
         fake_secrets.PERSON_PROFILES = {  # type: ignore[attr-defined]
             "amzn1.ask.person.ABC123": "Thiago: respostas diretas"
         }
-        with (
-            patch.dict(os.environ, {}, clear=True),
-            patch.dict(sys.modules, {"local_secrets": fake_secrets}),
+        with patch.dict(os.environ, {}, clear=True), patch.dict(
+            sys.modules, {"local_secrets": fake_secrets}
         ):
             cfg = AppConfig.from_env(None)
         self.assertEqual(cfg.api_key, "AIzaFromLocalSecrets12345678901234")

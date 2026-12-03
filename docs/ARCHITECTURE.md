@@ -27,9 +27,10 @@ flowchart TB
         Config["AppConfig"]
     end
 
-    subgraph AdapterOut["Cliente Externo (stdlib urllib)"]
+    subgraph AdapterOut["Clientes Externos (HTTPS Keep-Alive)"]
         Client["GeminiClient"]
-        Transport["UrllibHttpTransport"]
+        TTS["GoogleTtsSynthesizer (opcional)"]
+        Transport["PooledHttpTransport / UrllibHttpTransport"]
     end
 
     Echo <--> AVS
@@ -43,9 +44,11 @@ flowchart TB
     Service --> Conv
     Service --> Speech
     Service --> Client
+    Service -.-> TTS
     Config --> Service
     Config --> Client
     Client --> Transport
+    TTS --> Transport
     Transport -->|"REST HTTPS"| GeminiAPI["Google Gemini API v1beta"]
 ```
 
@@ -65,11 +68,11 @@ sequenceDiagram
     Alexa->>Handler: IntentRequest(ComoIntent, pergunta="funciona um motor eletrico")
     Handler->>Service: handle_query("ComoIntent", slot, session)
     Service->>Client: generate_reply("Como funciona um motor eletrico", history)
-    Client->>Primary: POST generateContent (timeout <= 4.8s, thinking=low, google_search)
+    Client->>Primary: POST generateContent (timeout <= 5.4s, thinking=low, google_search)
 
     alt Sucesso no modelo principal
         Primary-->>Client: HTTP 200 (texto + groundingChunks + usageMetadata)
-    else Erro transitorio (429/5xx/timeout) com orçamento >= 1.8s
+    else Erro transitorio (429/5xx/timeout) com orçamento >= 1.5s
         Primary-->>Client: Erro recuperável
         Client->>Fallback: POST generateContent (sem thinkingConfig, sem tools)
         Fallback-->>Client: HTTP 200 (texto rápido)
@@ -84,14 +87,14 @@ sequenceDiagram
 
 ## Decisões Arquiteturais (ADRs)
 
-### ADR-01: Usar `urllib.request` em vez de instalar `google-genai`
-- **Contexto:** Skills Alexa-Hosted têm limite de tempo e tamanho de empacotamento para dependências no `requirements.txt`, e ambientes Windows locais nem sempre possuem o ambiente de build completo da AWS.
-- **Decisão:** Implementar o cliente REST diretamente com `urllib.request` e `json` atrás do protocolo `HttpTransport`.
-- **Consequência:** `requirements.txt` mantém apenas `ask-sdk-core>=1.19.0`, o cold start da Lambda diminui e todos os testes de cliente e fluxo rodam offline sem instalar pacotes de terceiros.
+### ADR-01: Transporte HTTP leve com Keep-Alive (`urllib3<2` + fallback `urllib.request`)
+- **Contexto:** Skills Alexa-Hosted Python rodam em AWS Lambda `python:3.8` compilado com `OpenSSL 1.0.2k-fips` (incompatível com `urllib3>=2`) e têm limite de tamanho/tempo de build.
+- **Decisão:** Implementar o cliente REST diretamente com `PooledHttpTransport` (`urllib3<2` com reaproveitamento de conexão TLS) e fallback `UrllibHttpTransport` da stdlib atrás do protocolo `HttpTransport`.
+- **Consequência:** `requirements.txt` mantém apenas `ask-sdk-core>=1.19.0` e `urllib3<2`, economizando ~200 ms de handshake TLS entre turnos quentes sem instalar SDKs pesados.
 
-### ADR-02: Orçamento rígido de tempo (`7.2s`) + Fallback simplificado
+### ADR-02: Orçamento rígido de tempo (`7.4s`) + Fallback simplificado
 - **Contexto:** A plataforma Alexa encerra a skill com erro se não receber resposta em 8 segundos.
-- **Decisão:** `GeminiClient` calcula um deadline único de `7.2s` (configurável até `7.5s`), limita a primeira tentativa a `4.8s` e, caso ocorra falha recuperável ou timeout (incluindo o tempo de handshake TCP/TLS) com pelo menos `1.6s` livres, aciona `gemini-3.1-flash-lite` sem busca nem raciocínio.
+- **Decisão:** `GeminiClient` calcula um deadline único de `7.4s` (configurável até `7.5s`), limita a primeira tentativa a `5.4s` para acomodar buscas reais com Google Search Grounding e, caso ocorra falha recuperável ou timeout com pelo menos `1.5s` livres, aciona `gemini-3.1-flash-lite` sem busca nem raciocínio.
 - **Consequência:** Evita quedas abruptas por timeout na caixinha de som mesmo em momentos de oscilação da API.
 
 ### ADR-03: Poda dupla de histórico (turnos e bytes)

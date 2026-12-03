@@ -11,8 +11,8 @@ Como esta integração utiliza uma chave API vinculada ao seu faturamento no Goo
 ## 2. Restrição de escopo da chave de API
 
 No Google Cloud Console (**APIs e Serviços > Credenciais**):
-- Edite sua chave de API e marque **Restringir chave**.
-- Selecione apenas **Generative Language API**. Isso impede que a chave seja usada em outros serviços pagos do Google Cloud caso vaze.
+- Para `GEMINI_API_KEY`, marque **Restringir chave** e selecione apenas **Generative Language API**. Isso impede que a chave seja usada em outros serviços pagos do Google Cloud caso vaze.
+- Se usar o pacote opcional com Google Cloud TTS (`GOOGLE_TTS_API_KEY`), crie uma chave separada (`AIza...`) restrita apenas à **Cloud Text-to-Speech API**.
 - Não aplique restrição de IP se estiver usando **Alexa-Hosted**, pois os IPs de saída da AWS gerenciada pela Amazon mudam dinamicamente.
 
 ## 3. Armazenamento seguro das credenciais
@@ -23,7 +23,7 @@ No Google Cloud Console (**APIs e Serviços > Credenciais**):
 
 ## 4. Proteção contra vazamento em logs
 
-O módulo `lambda/src/observability.py` aplica automaticamente a função `redact_secrets()` em mensagens, campos extras JSON e stack traces de exceção, substituindo qualquer token no formato `AIza...` por `[REDACTED_API_KEY]`. Além disso, a chave nunca é colocada na query string da URL (`?key=...`), sendo enviada apenas no header HTTP `x-goog-api-key`.
+O módulo `lambda/src/observability.py` aplica automaticamente a função `redact_secrets()` em mensagens, campos extras JSON e stack traces de exceção, substituindo chaves nos formatos `AIza...` e `AQ....` por `[REDACTED_API_KEY]`, além de mascarar tokens `Bearer`, JWTs da Alexa e assinaturas `X-Amz-*` do S3 como `[REDACTED_TOKEN]`. As chaves de API nunca são colocadas na query string da URL (`?key=...`), sendo enviadas apenas no header HTTP.
 
 ## 5. Visibilidade privada da skill
 

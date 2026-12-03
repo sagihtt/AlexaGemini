@@ -270,7 +270,6 @@ class AssistantService:
             logger.exception("Erro inesperado ao consultar o Gemini.")
             return self._voice_reply(build_unexpected_error_reply(), reprompt=reprompt_plain)
 
-        self._conversation.append_exchange(session_attributes, prompt, result.text)
         voice = self._config.voice_name
         expressive = self._config.enable_expressive_ssml
         voice_pitch = self._config.voice_pitch
@@ -292,7 +291,13 @@ class AssistantService:
             cacheable=False,
         )
         card_content = format_for_card(result.text, sources=result.sources)
-        self._conversation.save_last_reply(session_attributes, speech, card_content)
+        self._conversation.record_exchange_and_reply(
+            session_attributes,
+            prompt,
+            result.text,
+            speech,
+            card_content,
+        )
 
         fallback_reprompt = format_plain_for_speech(
             reprompt_plain,

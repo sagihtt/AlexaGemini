@@ -12,15 +12,22 @@ from src.observability import JsonLogFormatter, redact_secrets
 
 
 class ObservabilityTest(unittest.TestCase):
-    def test_redact_secrets_masks_google_api_keys(self) -> None:
+    def test_redact_secrets_masks_google_api_keys_jwts_and_sigv4(self) -> None:
         raw = (
             "Chaves AIzaSyD82910ABCDEFGH_1234567890 e "
-            "AQ.Ab8RN6LJZRgUk5v2YcPda1dTXDwTiqwxy000000"
+            "AQ.Ab8RN6LJZRgUk5v2YcPda1dTXDwTiqwxy000000 "
+            "Bearer secretBearerToken123 "
+            "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ0ZXN0MTIzNDU2In0.c2lnbmF0dXJlMTIzNDU2 "
+            "https://s3.amazonaws.com/x?X-Amz-Signature=deadbeef123&X-Amz-Expires=900"
         )
         masked = redact_secrets(raw)
         self.assertNotIn("AIzaSy", masked)
         self.assertNotIn("AQ.Ab8", masked)
+        self.assertNotIn("secretBearerToken123", masked)
+        self.assertNotIn("c2lnbmF0dXJlMTIzNDU2", masked)
+        self.assertNotIn("deadbeef123", masked)
         self.assertEqual(masked.count("[REDACTED_API_KEY]"), 2)
+        self.assertGreaterEqual(masked.count("[REDACTED_TOKEN]"), 3)
 
     def test_json_formatter_outputs_valid_json_with_extra_fields(self) -> None:
         formatter = JsonLogFormatter()

@@ -36,7 +36,7 @@ Parameters:
     Default: low
   AlexaVoiceName:
     Type: String
-    Default: Ricardo
+    Default: ""
 
 Resources:
   AlexaSkillIAMRole:
@@ -73,7 +73,7 @@ Resources:
       Handler: !Ref LambdaHandler
       Runtime: !Ref LambdaRuntime
       Role: !GetAtt AlexaSkillIAMRole.Arn
-      MemorySize: 256
+      MemorySize: 512
       Timeout: 10
       Environment:
         Variables:
@@ -83,6 +83,8 @@ Resources:
           GEMINI_FALLBACK_MODEL: !Ref GeminiFallbackModel
           GEMINI_THINKING_LEVEL: !Ref GeminiThinkingLevel
           GEMINI_ENABLE_GOOGLE_SEARCH: "true"
+          ALEXA_EXPRESSIVE_SSML: "true"
+          ALEXA_ENABLE_SOUND_EFFECTS: "true"
           ALEXA_VOICE_NAME: !Ref AlexaVoiceName
 
   AlexaSkillLogGroup:

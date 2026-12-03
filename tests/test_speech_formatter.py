@@ -144,7 +144,7 @@ class SpeechFormatterTest(unittest.TestCase):
             '<voice name="Ricardo">Opa, A &amp; B chamou, precisa de algo?</voice>',
         )
 
-    def test_apply_expressive_ssml_styles_questions_exclamations_and_preserves_numbers(self) -> None:
+    def test_apply_expressive_ssml_styles_questions_exclamations_and_numbers(self) -> None:
         styled = format_for_alexa_speech(
             "Opa! Tudo bem? O Dr. Silva pagou R$ 1.450,00.",
             voice_name="Camila",
@@ -166,13 +166,20 @@ class SpeechFormatterTest(unittest.TestCase):
             'Cheguei! Tudo bem, <alexa:name type="first" personId="amzn1.ask.person.ABC"/>?'
         )
         self.assertIn('<prosody pitch="+4%" rate="104%">Cheguei!</prosody>', styled_person)
-        self.assertIn(
-            '<prosody pitch="+3%" rate="101%">Tudo bem, <alexa:name type="first" personId="amzn1.ask.person.ABC"/>?</prosody>',
-            styled_person,
+        expected_person_q = (
+            '<prosody pitch="+3%" rate="101%">Tudo bem, '
+            '<alexa:name type="first" personId="amzn1.ask.person.ABC"/>?</prosody>'
         )
+        self.assertIn(expected_person_q, styled_person)
         ET.fromstring(
-            f'<speak xmlns:alexa="https://developer.amazon.com/alexa"><voice name="Camila">{styled_person}</voice></speak>'
+            '<speak xmlns:alexa="https://developer.amazon.com/alexa">'
+            f'<voice name="Camila">{styled_person}</voice></speak>'
         )
+
+        # Remove caracteres de controle proibidos no XML 1.0
+        dirty_speech = format_for_alexa_speech("Texto\x07 limpo\x0b aqui.")
+        self.assertEqual(dirty_speech, "Texto limpo aqui.")
+        ET.fromstring(f"<speak>{dirty_speech}</speak>")
 
     def test_voice_pitch_and_attach_sound_effect_produce_valid_ssml(self) -> None:
         pitched_plain = format_for_alexa_speech(

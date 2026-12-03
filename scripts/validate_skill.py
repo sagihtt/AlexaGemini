@@ -192,7 +192,8 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
                 continue
             type_name = slot_type.get("name", "")
             type_values = slot_type.get("values", [])
-            if isinstance(type_name, str) and type_name and isinstance(type_values, list) and type_values:
+            has_valid_values = isinstance(type_values, list) and bool(type_values)
+            if isinstance(type_name, str) and type_name and has_valid_values:
                 custom_slot_types.add(type_name)
 
     seen_intents: set[str] = set()
@@ -267,7 +268,9 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
                 "(AMAZON.SearchQuery) ou 'frase' (slot customizado válido)."
             )
 
-        slot_name = search_slots[0].get("name", "pergunta") if len(search_slots) == 1 else "pergunta"
+        slot_name = (
+            search_slots[0].get("name", "pergunta") if len(search_slots) == 1 else "pergunta"
+        )
         slot_type_name = (
             search_slots[0].get("type", "AMAZON.SearchQuery")
             if len(search_slots) == 1

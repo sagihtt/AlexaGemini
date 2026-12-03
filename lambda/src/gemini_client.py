@@ -10,10 +10,9 @@ import ssl
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol, Sequence
 
 from src.config import AppConfig
 from src.exceptions import (
@@ -109,6 +108,78 @@ class UrllibHttpTransport:
             ) from exc
 
 
+_SHARED_POOL: Any = None
+
+
+def _get_shared_pool() -> Any:
+    global _SHARED_POOL
+    if _SHARED_POOL is None:
+        import urllib3
+
+        _SHARED_POOL = urllib3.PoolManager(num_pools=4, maxsize=4, retries=False)
+    return _SHARED_POOL
+
+
+class PooledHttpTransport:
+    """Transporte HTTP com keep-alive TLS via urllib3 (ou fallback stdlib urllib)."""
+
+    def __init__(self, pool_manager: Any = None) -> None:
+        self._pool = pool_manager
+        self._fallback: UrllibHttpTransport | None = None
+
+    def post_json(
+        self,
+        url: str,
+        headers: dict[str, str],
+        payload: dict[str, Any],
+        timeout_sec: float,
+    ) -> HttpResponse:
+        try:
+            import urllib3
+        except ImportError:
+            if self._fallback is None:
+                self._fallback = UrllibHttpTransport()
+            return self._fallback.post_json(url, headers, payload, timeout_sec)
+
+        pool = self._pool if self._pool is not None else _get_shared_pool()
+        encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        connect_timeout = min(2.5, max(0.2, timeout_sec))
+        timeout_cfg = urllib3.Timeout(connect=connect_timeout, read=timeout_sec)
+
+        try:
+            response = pool.request(
+                "POST",
+                url,
+                body=encoded,
+                headers=headers,
+                timeout=timeout_cfg,
+                retries=False,
+                preload_content=True,
+            )
+            body = response.data.decode("utf-8", errors="replace")
+            return HttpResponse(status_code=int(response.status), body=body)
+        except (
+            urllib3.exceptions.TimeoutError,
+            socket.timeout,
+            TimeoutError,
+        ) as exc:  # noqa: UP041
+            raise GeminiTimeoutError("Tempo limite atingido na requisição ao Gemini.") from exc
+        except (urllib3.exceptions.SSLError, ssl.SSLError) as exc:
+            if "timed out" in str(exc).lower():
+                raise GeminiTimeoutError("Tempo limite TLS/SSL na requisição ao Gemini.") from exc
+            raise GeminiServiceError(
+                f"Falha TLS ao consultar Gemini: {redact_secrets(str(exc))}",
+                retryable=True,
+            ) from exc
+        except (urllib3.exceptions.HTTPError, http.client.HTTPException, OSError) as exc:
+            if "timed out" in str(exc).lower():
+                raise GeminiTimeoutError("Tempo limite de rede na requisição ao Gemini.") from exc
+            raise GeminiServiceError(
+                f"Falha de rede ao consultar Gemini: {redact_secrets(str(exc))}",
+                retryable=True,
+            ) from exc
+
+
 def _extract_error_message(body: str) -> str:
     try:
         parsed = json.loads(body)
@@ -178,7 +249,7 @@ class GeminiClient:
         now_fn: Callable[[], datetime] = _default_now_brazil,
     ) -> None:
         self._config = config
-        self._transport = transport or UrllibHttpTransport()
+        self._transport = transport or PooledHttpTransport()
         self._clock = clock
         self._now_fn = now_fn
 

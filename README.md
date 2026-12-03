@@ -65,6 +65,7 @@ repo-alexa/
 │       ├── conversation.py
 │       ├── exceptions.py
 │       ├── gemini_client.py
+│       ├── google_tts.py
 │       ├── handlers.py
 │       ├── intent_parser.py
 │       ├── models.py
@@ -74,6 +75,7 @@ repo-alexa/
 │       ├── progressive_response.py
 │       └── speech_formatter.py
 ├── scripts/
+│   ├── build_alexa_zip.py
 │   ├── simulate_local.py
 │   └── validate_skill.py
 └── tests/
@@ -83,6 +85,7 @@ repo-alexa/
     ├── test_config.py
     ├── test_conversation.py
     ├── test_gemini_client.py
+    ├── test_google_tts.py
     ├── test_intent_parser.py
     ├── test_observability.py
     ├── test_persona.py
@@ -91,9 +94,9 @@ repo-alexa/
     └── test_speech_formatter.py
 ```
 
-## Como testar localmente
+## Como testar localmente e gerar pacotes de deploy
 
-Tudo no núcleo da aplicação usa apenas a biblioteca padrão do Python (3.10+), sem precisar instalar pacotes externos para validar e testar na sua máquina.
+O código de `lambda/` é compatível com Python 3.8+ (runtime da Alexa-Hosted) e os testes locais rodam direto no Python padrão.
 
 ```powershell
 # 1. Validar o pacote da Alexa e a sincronia com os intents Python
@@ -104,6 +107,9 @@ python -m unittest discover -s tests -v
 
 # 3. Simular conversa no terminal sem gastar cota da API (com saudação personalizada)
 python scripts/simulate_local.py --mock --name Thiago
+
+# 4. Gerar os pacotes .zip prontos para Import Code no console Alexa-Hosted
+python scripts/build_alexa_zip.py
 ```
 
 Para testar no terminal usando sua chave real da API paga, copie `.env.example` para `.env`, preencha `GEMINI_API_KEY` e execute:
@@ -119,8 +125,8 @@ python scripts/simulate_local.py --speak
 
 - Abrir conversa: *"Alexa, abrir assistente gemini"* (ou rotina *"Alexa, chama o Gemini"* descrita em [docs/GUIA_ECHO_DOT_5.md](docs/GUIA_ECHO_DOT_5.md))
 - Perguntar direto: *"Alexa, pergunte ao assistente gemini como funciona um motor elétrico"*
-- Formas naturais dentro da sessão: *"como..."*, *"o que..."*, *"por que..."*, *"quem..."*, *"qual..."*, *"quais..."*, *"quanto..."*, *"quando..."*, *"onde..."*, *"traduza..."*, *"resuma..."*, *"me diz..."*, *"pesquisa..."*
-- Controles durante a sessão: *"repetir"*, *"nova conversa"* (ou *"limpar conversa"*), *"ajuda"*, *"parar"*, *"chama ela"*, *"devolve pra ela"*, *"chame a Alexa"* e *"tchau gemini"*
+- Formas naturais dentro da sessão: conversa livre (`ConversaLivreIntent` com slot `FreeText`) ou perguntas iniciadas por *"como..."*, *"o que..."*, *"por que..."*, *"quem..."*, *"qual..."*, *"quais..."*, *"quanto..."*, *"quando..."*, *"onde..."*, *"traduza..."*, *"resuma..."*, *"explique..."*, *"pesquise..."*, *"me diz..."*
+- Controles durante a sessão: *"repetir"*, *"nova conversa"* (ou *"limpar conversa"*), *"ajuda"*, *"parar"*, *"chama ela"*, *"chama sua irmã"*, *"devolve pra ela"*, *"chame a Alexa"* e *"tchau gêmea"*
 
 ## Documentação detalhada
 

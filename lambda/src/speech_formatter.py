@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from typing import Sequence
 from xml.sax.saxutils import escape
 
 from src.models import GroundingSource, PersonalizedMessage, SpeakerIdentity
@@ -40,6 +40,7 @@ _EMOJI_RE = re.compile(
 _HORIZONTAL_SPACE_RE = re.compile(r"[ \t]+")
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 _ALL_WHITESPACE_RE = re.compile(r"\s+")
+_INVALID_XML_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 _ABBREVIATIONS = frozenset(
     {
@@ -85,7 +86,10 @@ def _clean_markdown_text(
     preserve_newlines: bool,
     drop_code_blocks: bool,
 ) -> str:
-    cleaned = _CODE_BLOCK_RE.sub(" ", text) if drop_code_blocks else _FENCE_RE.sub("", text)
+    sanitized = _INVALID_XML_CHARS_RE.sub("", text)
+    cleaned = (
+        _CODE_BLOCK_RE.sub(" ", sanitized) if drop_code_blocks else _FENCE_RE.sub("", sanitized)
+    )
     cleaned = _MD_IMAGE_RE.sub(r"\1", cleaned)
     cleaned = _MD_LINK_RE.sub(r"\1", cleaned)
     cleaned = _URL_RE.sub("", cleaned)
@@ -165,9 +169,14 @@ def wrap_ssml_voice(escaped_text: str, voice_name: str = "") -> str:
     """Envolve texto já escapado com a tag SSML <voice> de forma idempotente."""
     if not voice_name or not escaped_text:
         return escaped_text
-    if escaped_text.startswith("<voice ") and escaped_text.endswith("</voice>"):
+    if (
+        escaped_text.startswith("<voice ")
+        and escaped_text.endswith("</voice>")
+        and "</voice>" not in escaped_text[7:-8]
+    ):
         return escaped_text
-    return f'<voice name="{voice_name}">{escaped_text}</voice>'
+    safe_voice = escape(voice_name.strip(), {'"': "&quot;"})
+    return f'<voice name="{safe_voice}">{escaped_text}</voice>'
 
 
 def wrap_ssml_speak(ssml_body: str) -> str:
@@ -241,10 +250,14 @@ def apply_expressive_ssml(escaped_text: str, *, base_pitch: str = "") -> str:
     for sentence in _split_sentences(cleaned):
         if sentence.endswith("!"):
             exclaim_pitch = pitch or "+4%"
-            styled_parts.append(f'<prosody pitch="{exclaim_pitch}" rate="104%">{sentence}</prosody>')
+            styled_parts.append(
+                f'<prosody pitch="{exclaim_pitch}" rate="104%">{sentence}</prosody>'
+            )
         elif sentence.endswith("?"):
             question_pitch = pitch or "+3%"
-            styled_parts.append(f'<prosody pitch="{question_pitch}" rate="101%">{sentence}</prosody>')
+            styled_parts.append(
+                f'<prosody pitch="{question_pitch}" rate="101%">{sentence}</prosody>'
+            )
         elif pitch:
             styled_parts.append(f'<prosody pitch="{pitch}">{sentence}</prosody>')
         else:
@@ -278,7 +291,8 @@ def format_plain_for_speech(
     voice_pitch: str = "",
 ) -> str:
     """Escapa texto simples para SSML e aplica entonação e voz configurada."""
-    cleaned = _ALL_WHITESPACE_RE.sub(" ", text).strip()
+    sanitized = _INVALID_XML_CHARS_RE.sub("", text)
+    cleaned = _ALL_WHITESPACE_RE.sub(" ", sanitized).strip()
     if not cleaned:
         return ""
     body = _apply_speech_style(escape(cleaned), expressive=expressive, voice_pitch=voice_pitch)
@@ -297,7 +311,8 @@ def render_personalized_ssml(
     person_id = sanitize_person_id(speaker.person_id) if speaker else None
     if person_id:
         name_tag = f'<alexa:name type="first" personId="{person_id}"/>'
-        normalized_template = _ALL_WHITESPACE_RE.sub(" ", message.named_template).strip()
+        sanitized_template = _INVALID_XML_CHARS_RE.sub("", message.named_template)
+        normalized_template = _ALL_WHITESPACE_RE.sub(" ", sanitized_template).strip()
         segments = [escape(part) for part in normalized_template.split("{name}")]
         body = name_tag.join(segments)
         body = _apply_speech_style(body, expressive=expressive, voice_pitch=voice_pitch)

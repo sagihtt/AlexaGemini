@@ -9,6 +9,12 @@ from datetime import datetime, timezone
 from typing import Any
 
 _API_KEY_PATTERN = re.compile(r"(?:AIza[0-9A-Za-z_-]{20,}|AQ\.[0-9A-Za-z._-]{20,})")
+_SIGV4_PARAM_PATTERN = re.compile(
+    r"(X-Amz-(?:Signature|Security-Token|Credential)=)[^&\s\"']+",
+    flags=re.IGNORECASE,
+)
+_BEARER_PATTERN = re.compile(r"(Bearer\s+)[A-Za-z0-9._~+/-]+=*", flags=re.IGNORECASE)
+_JWT_PATTERN = re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}")
 
 _STANDARD_LOG_ATTRS = frozenset(
     {
@@ -40,8 +46,11 @@ _STANDARD_LOG_ATTRS = frozenset(
 
 
 def redact_secrets(text: str) -> str:
-    """Substitui chaves de API do Google por marcador seguro antes de registrar logs."""
-    return _API_KEY_PATTERN.sub("[REDACTED_API_KEY]", text)
+    """Substitui chaves de API, JWTs e assinaturas S3 antes de registrar logs."""
+    masked = _API_KEY_PATTERN.sub("[REDACTED_API_KEY]", text)
+    masked = _SIGV4_PARAM_PATTERN.sub(r"\1[REDACTED_TOKEN]", masked)
+    masked = _BEARER_PATTERN.sub(r"\1[REDACTED_TOKEN]", masked)
+    return _JWT_PATTERN.sub("[REDACTED_TOKEN]", masked)
 
 
 def _sanitize_value(value: Any) -> Any:

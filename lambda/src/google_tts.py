@@ -12,13 +12,15 @@ import wave
 from typing import Any, Callable, Optional, Protocol
 
 from src.config import AppConfig
-from src.gemini_client import HttpTransport, UrllibHttpTransport
+from src.gemini_client import HttpTransport, PooledHttpTransport
 from src.observability import redact_secrets
 
 logger = logging.getLogger("alexa_gemini.tts")
 
 GOOGLE_TTS_URL = "https://texttospeech.googleapis.com/v1/text:synthesize"
-DEFAULT_PRESIGN_EXPIRES_SEC = 60
+DEFAULT_PRESIGN_EXPIRES_SEC = 900
+LIVE_RING_SLOTS = 8
+MAX_KNOWN_STATIC_KEYS = 256
 
 
 class AudioStorage(Protocol):
@@ -98,10 +100,10 @@ def encode_wav_to_alexa_mp3(wav_bytes: bytes) -> bytes:
     return bytes(encoder.encode(pcm_bytes) + encoder.flush())
 
 
-def _build_cache_key(voice: str, speaking_rate: float, plain_text: str) -> str:
-    payload = f"{voice}|{speaking_rate:.2f}|{plain_text}".encode("utf-8")
+def _build_static_cache_key(voice: str, speaking_rate: float, plain_text: str) -> str:
+    payload = f"{voice}|{speaking_rate:.2f}|{plain_text}".encode()
     digest = hashlib.sha256(payload).hexdigest()[:24]
-    return f"Media/tts/v2/{digest}.mp3"
+    return f"Media/tts/v2/static/{digest}.mp3"
 
 
 class GoogleTtsSynthesizer:
@@ -116,11 +118,12 @@ class GoogleTtsSynthesizer:
         mp3_encoder: Optional[Callable[[bytes], bytes]] = None,
     ) -> None:
         self._config = config
-        self._transport = transport or UrllibHttpTransport()
+        self._transport = transport or PooledHttpTransport()
         self._storage = storage
         self._clock = clock
         self._mp3_encoder = mp3_encoder or encode_wav_to_alexa_mp3
         self._known_keys: set[str] = set()
+        self._live_slot = 0
 
     def _resolve_storage(self) -> Optional[AudioStorage]:
         if self._storage is not None:
@@ -143,6 +146,16 @@ class GoogleTtsSynthesizer:
             return None
         return min(self._config.google_tts_timeout_sec, max(0.8, remaining - 0.25))
 
+    def _next_live_key(self) -> str:
+        slot = self._live_slot % LIVE_RING_SLOTS
+        self._live_slot += 1
+        return f"Media/tts/v2/live/slot_{slot}.mp3"
+
+    def _remember_static_key(self, key: str) -> None:
+        if len(self._known_keys) >= MAX_KNOWN_STATIC_KEYS:
+            self._known_keys.clear()
+        self._known_keys.add(key)
+
     def synthesize_to_url(
         self,
         plain_text: str,
@@ -164,14 +177,18 @@ class GoogleTtsSynthesizer:
             return None
 
         voice = self._config.google_tts_voice
-        key = _build_cache_key(voice, self._config.google_tts_speaking_rate, cleaned)
+        key = (
+            _build_static_cache_key(voice, self._config.google_tts_speaking_rate, cleaned)
+            if cacheable
+            else self._next_live_key()
+        )
 
         try:
-            if key in self._known_keys:
+            if cacheable and key in self._known_keys:
                 return storage.presign_get(key, expires_in=DEFAULT_PRESIGN_EXPIRES_SEC)
 
             if cacheable and storage.exists(key):
-                self._known_keys.add(key)
+                self._remember_static_key(key)
                 return storage.presign_get(key, expires_in=DEFAULT_PRESIGN_EXPIRES_SEC)
 
             timeout_sec = self._compute_timeout(request_started_at)
@@ -223,7 +240,8 @@ class GoogleTtsSynthesizer:
             wav_bytes = base64.b64decode(audio_b64)
             mp3_bytes = self._mp3_encoder(wav_bytes)
             storage.put_mp3(key, mp3_bytes)
-            self._known_keys.add(key)
+            if cacheable:
+                self._remember_static_key(key)
             return storage.presign_get(key, expires_in=DEFAULT_PRESIGN_EXPIRES_SEC)
         except Exception as exc:
             logger.warning(

@@ -265,7 +265,11 @@ class AssistantServiceTest(unittest.TestCase):
             google_tts_enabled=True,
         )
         stub_gemini = StubGeminiClient(
-            GeminiResponse(text="**Brasília** é a capital.", model_used="gemini-4-hydrogen", latency_ms=100)
+            GeminiResponse(
+                text="**Brasília** é a capital.",
+                model_used="gemini-4-hydrogen",
+                latency_ms=100,
+            )
         )
         tts_hit = StubTts("https://bucket.s3.amazonaws.com/Media/tts/demo.mp3?a=1&b=2")
         service_hit = AssistantService(

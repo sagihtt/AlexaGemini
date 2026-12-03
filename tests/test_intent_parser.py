@@ -6,7 +6,14 @@ import unittest
 
 import tests  # noqa: F401
 
-from src.intent_parser import INTENT_PREFIXES, build_user_prompt, is_query_intent
+from src.intent_parser import (
+    INTENT_PREFIXES,
+    build_user_prompt,
+    extract_memory_command,
+    is_deep_query,
+    is_natural_farewell,
+    is_query_intent,
+)
 
 
 class IntentParserTest(unittest.TestCase):
@@ -81,6 +88,29 @@ class IntentParserTest(unittest.TestCase):
         self.assertIsNone(build_user_prompt("AMAZON.StopIntent", "qualquer coisa"))
         self.assertIsNone(build_user_prompt("ComoIntent", None))
         self.assertIsNone(build_user_prompt("ComoIntent", "   "))
+
+    def test_detects_natural_farewells_memory_commands_and_deep_queries(self) -> None:
+        self.assertTrue(is_natural_farewell("Valeu, era só isso!"))
+        self.assertTrue(is_natural_farewell("Não, obrigado."))
+        self.assertFalse(is_natural_farewell("Qual é a previsão do tempo?"))
+
+        self.assertEqual(
+            extract_memory_command("Lembra que minha prova de redes é sexta."),
+            ("save_fact", "minha prova de redes é sexta"),
+        )
+        self.assertEqual(
+            extract_memory_command("O que você lembra sobre mim?"),
+            ("list_facts", ""),
+        )
+        self.assertEqual(
+            extract_memory_command("Apagar minha memória permanente"),
+            ("clear_facts", ""),
+        )
+        self.assertIsNone(extract_memory_command("Lembra como faz arroz?"))
+
+        self.assertTrue(is_deep_query("Me explica passo a passo como funciona o TCP"))
+        self.assertTrue(is_deep_query("Compara gasolina e etanol hoje"))
+        self.assertFalse(is_deep_query("Que horas são?"))
 
 
 if __name__ == "__main__":

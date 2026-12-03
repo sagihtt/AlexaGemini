@@ -17,6 +17,7 @@ from src.exceptions import (
     GeminiServiceError,
     GeminiTimeoutError,
 )
+from src.memory_store import UserMemoryStore
 from src.models import GeminiResponse, GroundingSource, SpeakerIdentity
 from src.profile_resolver import ACCOUNT_NAME_SESSION_KEY
 from src.speech_formatter import SFX_CLEAR, SFX_EXIT, SFX_LAUNCH
@@ -38,6 +39,8 @@ class StubGeminiClient:
         *,
         speaker_name: str | None = None,
         speaker_note: str | None = None,
+        speaker_facts: Any = (),
+        deep_mode: bool = False,
         request_started_at: float | None = None,
     ) -> GeminiResponse:
         self.calls.append(
@@ -46,6 +49,8 @@ class StubGeminiClient:
                 "history": list(history),
                 "speaker_name": speaker_name,
                 "speaker_note": speaker_note,
+                "speaker_facts": tuple(speaker_facts),
+                "deep_mode": deep_mode,
                 "request_started_at": request_started_at,
             }
         )
@@ -317,6 +322,83 @@ class AssistantServiceTest(unittest.TestCase):
         )
         fallback_reply = service_miss.handle_query("QualIntent", "capital", {})
         self.assertEqual(fallback_reply.speech, "Brasília é a capital.")
+
+    def test_one_shot_natural_farewell_persistent_memory_and_adaptive_depth(self) -> None:
+        long_text = ("Explicação bem completa passo a passo. " * 25).strip()
+        cfg = AppConfig(
+            api_key="AIzaTestKey12345678901234567890",
+            max_speech_chars=650,
+            deep_max_speech_chars=1200,
+        )
+        stub = StubGeminiClient(
+            GeminiResponse(text=long_text, model_used="gemini-4-hydrogen", latency_ms=200)
+        )
+        mem = UserMemoryStore(cfg)
+        service = AssistantService(
+            config=cfg,
+            gemini_client=stub,  # type: ignore[arg-type]
+            conversation=ConversationManager(),
+            chooser=_pick_first,
+            memory_store=mem,
+        )
+        speaker = SpeakerIdentity(person_id="amzn1.ask.person.THIAGO", display_name="Thiago")
+
+        # 1. Comando de memória permanente sem chamar Gemini
+        save_res = service.handle_query(
+            "ConversaLivreIntent",
+            "lembra que eu estudo redes à noite",
+            {},
+            speaker=speaker,
+        )
+        self.assertIn("estudo redes à noite", save_res.speech)
+        self.assertEqual(len(stub.calls), 0)
+
+        list_res = service.handle_query(
+            "ConversaLivreIntent",
+            "o que você lembra sobre mim?",
+            {},
+            speaker=speaker,
+        )
+        self.assertIn("estudo redes à noite", list_res.speech)
+        self.assertEqual(len(stub.calls), 0)
+
+        # 2. Pergunta em modo profundo + One-Shot (fecha sessão direto)
+        session_one: dict[str, Any] = {}
+        deep_one_shot = service.handle_query(
+            "ConversaLivreIntent",
+            "me explica passo a passo o protocolo TCP",
+            session_one,
+            speaker=speaker,
+            one_shot=True,
+        )
+        self.assertTrue(deep_one_shot.should_end_session)
+        self.assertIsNone(deep_one_shot.reprompt)
+        self.assertGreater(len(deep_one_shot.speech), 660)
+        self.assertTrue(stub.calls[0]["deep_mode"])
+        self.assertEqual(stub.calls[0]["speaker_facts"], ("eu estudo redes à noite",))
+
+        # 3. Nova sessão vazia puxa automaticamente os turnos recentes da memória!
+        fresh_session: dict[str, Any] = {}
+        follow_up = service.handle_query(
+            "ConversaLivreIntent",
+            "qual a porta padrão do HTTPS?",
+            fresh_session,
+            speaker=speaker,
+            one_shot=False,
+        )
+        self.assertFalse(follow_up.should_end_session)
+        self.assertEqual(len(stub.calls[1]["history"]), 2)
+
+        # 4. Despedida natural no meio da conversa encerra sem chamar Gemini
+        farewell = service.handle_query(
+            "ConversaLivreIntent",
+            "valeu, era só isso!",
+            fresh_session,
+            speaker=speaker,
+        )
+        self.assertTrue(farewell.should_end_session)
+        self.assertTrue(farewell.speech.endswith(f'<audio src="{SFX_EXIT}"/>'))
+        self.assertEqual(len(stub.calls), 2)
 
 
 if __name__ == "__main__":

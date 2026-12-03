@@ -68,6 +68,7 @@ repo-alexa/
 │       ├── google_tts.py
 │       ├── handlers.py
 │       ├── intent_parser.py
+│       ├── memory_store.py
 │       ├── models.py
 │       ├── observability.py
 │       ├── persona.py
@@ -87,6 +88,7 @@ repo-alexa/
     ├── test_gemini_client.py
     ├── test_google_tts.py
     ├── test_intent_parser.py
+    ├── test_memory_store.py
     ├── test_observability.py
     ├── test_persona.py
     ├── test_profile_resolver.py
@@ -126,7 +128,7 @@ python scripts/simulate_local.py --speak
 - Abrir conversa: *"Alexa, abrir assistente gemini"* (ou rotina *"Alexa, chama o Gemini"* descrita em [docs/GUIA_ECHO_DOT_5.md](docs/GUIA_ECHO_DOT_5.md))
 - Perguntar direto: *"Alexa, pergunte ao assistente gemini como funciona um motor elétrico"*
 - Formas naturais dentro da sessão: conversa livre (`ConversaLivreIntent` com slot `FreeText`) ou perguntas iniciadas por *"como..."*, *"o que..."*, *"por que..."*, *"quem..."*, *"qual..."*, *"quais..."*, *"quanto..."*, *"quando..."*, *"onde..."*, *"traduza..."*, *"resuma..."*, *"explique..."*, *"pesquise..."*, *"me diz..."*
-- Controles durante a sessão: *"repetir"*, *"nova conversa"* (ou *"limpar conversa"*), *"ajuda"*, *"parar"*, *"chama ela"*, *"chama sua irmã"*, *"devolve pra ela"*, *"chame a Alexa"* e *"tchau gêmea"*
+- Controles durante a sessão: *"repetir"*, *"nova conversa"* (ou *"limpar conversa"*), *"lembra que..."* (memória permanente por pessoa), *"o que você lembra sobre mim"*, *"ajuda"*, *"parar"*, *"era só isso"*, *"chama ela"*, *"chama sua irmã"* e *"tchau gêmea"*
 
 ## Documentação detalhada
 

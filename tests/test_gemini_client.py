@@ -283,7 +283,10 @@ class GeminiClientTest(unittest.TestCase):
         self.assertNotIn("key=", call["url"])
         self.assertEqual(call["headers"]["x-goog-api-key"], "AIzaTestKey12345678901234567890")
         sys_text = call["payload"]["system_instruction"]["parts"][0]["text"]
-        self.assertIn("Data atual no Brasil (UTC-3): 2026-11-21.", sys_text)
+        self.assertIn(
+            "Agora em Brasília (UTC-3): sábado, 2026-11-21, 17:45 (tarde).",
+            sys_text,
+        )
         self.assertIn("Você está conversando com Thiago.", sys_text)
         self.assertIn("Contexto do perfil de quem fala: prefere respostas objetivas.", sys_text)
         self.assertEqual(
@@ -292,6 +295,37 @@ class GeminiClientTest(unittest.TestCase):
         )
         self.assertEqual(call["payload"]["tools"], [{"google_search": {}}])
         self.assertEqual(len(call["payload"]["contents"]), 3)
+
+    def test_deep_mode_upgrades_thinking_to_medium_and_injects_speaker_facts(self) -> None:
+        clock = FakeClock()
+        ok_body = {
+            "candidates": [
+                {
+                    "finishReason": "STOP",
+                    "content": {"parts": [{"text": "Explicação passo a passo."}]},
+                }
+            ]
+        }
+        transport = FakeTransport([HttpResponse(200, json.dumps(ok_body))], clock)
+        client = GeminiClient(_make_config(), transport=transport, clock=clock, now_fn=_fixed_now)
+
+        client.generate_reply(
+            "Explica passo a passo redes TCP",
+            [],
+            speaker_facts=("estuda à noite", "faz faculdade no IESB"),
+            deep_mode=True,
+        )
+        call = transport.calls[0]
+        self.assertEqual(
+            call["payload"]["generationConfig"]["thinkingConfig"],
+            {"thinkingLevel": "medium"},
+        )
+        sys_text = call["payload"]["system_instruction"]["parts"][0]["text"]
+        self.assertIn("Pedido de aprofundamento:", sys_text)
+        self.assertIn(
+            "Memória permanente sobre quem fala: estuda à noite; faz faculdade no IESB.",
+            sys_text,
+        )
 
     def test_triggers_fallback_on_primary_timeout_under_default_budget(self) -> None:
         clock = FakeClock()

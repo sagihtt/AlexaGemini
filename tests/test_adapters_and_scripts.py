@@ -173,6 +173,7 @@ def _make_hi(
     app_id: str = "amzn1.ask.skill.expected-123",
     session_attrs: dict[str, Any] | None = None,
     enqueued: list[Any] | None = None,
+    is_new_session: bool = False,
 ) -> Any:
     slots = {"pergunta": SimpleNamespace(value=slot_value)} if slot_value is not None else {}
     intent = SimpleNamespace(name=intent_name, slots=slots) if intent_name else None
@@ -188,6 +189,10 @@ def _make_hi(
     )
     return SimpleNamespace(
         request_envelope=SimpleNamespace(
+            session=SimpleNamespace(
+                new=is_new_session,
+                user=SimpleNamespace(user_id="amzn1.ask.account.ACC1"),
+            ),
             request=SimpleNamespace(
                 object_type=object_type,
                 request_id="req-99",
@@ -329,6 +334,33 @@ class AdaptersAndScriptsTest(unittest.TestCase):
             expected_tag = '<alexa:name type="first" personId="amzn1.ask.person.USER1"/>'
             self.assertTrue(handoff_res["should_end_session"])
             self.assertIn(expected_tag, handoff_res["speech"])
+
+            # MemoryIntentHandler + One-Shot
+            mem_save = skill_fn(
+                _make_hi(
+                    rb_cls,
+                    intent_name="LembrarFatoIntent",
+                    slot_value="faço faculdade",
+                )
+            )
+            self.assertIn("faço faculdade", mem_save["speech"])
+
+            mem_list = skill_fn(_make_hi(rb_cls, intent_name="ConsultarMemoriaIntent"))
+            self.assertIn("Ainda não anotei", mem_list["speech"])
+
+            mem_clear = skill_fn(_make_hi(rb_cls, intent_name="EsquecerMemoriaIntent"))
+            self.assertIn("apaguei", mem_clear["speech"])
+
+            one_shot_res = skill_fn(
+                _make_hi(
+                    rb_cls,
+                    intent_name="ExplicarIntent",
+                    slot_value="o motor",
+                    is_new_session=True,
+                )
+            )
+            self.assertTrue(one_shot_res["should_end_session"])
+            self.assertNotIn("reprompt", one_shot_res)
 
             # 3. GlobalExceptionHandler captura erro inesperado
             err_res = skill_fn(_make_hi(rb_cls, object_type="UnknownRequestType"))

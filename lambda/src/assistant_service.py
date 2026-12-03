@@ -16,13 +16,22 @@ from src.exceptions import (
     GeminiTimeoutError,
 )
 from src.gemini_client import GeminiClient
-from src.intent_parser import build_user_prompt
+from src.intent_parser import (
+    build_user_prompt,
+    extract_memory_command,
+    is_deep_query,
+    is_natural_farewell,
+)
+from src.memory_store import UserMemoryStore
 from src.models import PersonalizedMessage, SkillReply, SpeakerIdentity
 from src.persona import (
     build_auth_error_reply,
     build_blocked_error_reply,
     build_clear_history_reply,
     build_empty_slot_reply,
+    build_fact_saved_reply,
+    build_facts_cleared_reply,
+    build_facts_empty_reply,
     build_fallback_reply,
     build_handoff_to_alexa,
     build_help_reply,
@@ -66,12 +75,14 @@ class AssistantService:
         conversation: ConversationManager,
         chooser: Selector = random.choice,
         tts_synthesizer: Any = None,
+        memory_store: UserMemoryStore | None = None,
     ) -> None:
         self._config = config
         self._gemini = gemini_client
         self._conversation = conversation
         self._chooser = chooser
         self._tts = tts_synthesizer
+        self._memory = memory_store
 
     def _maybe_synthesize_speech(
         self,
@@ -207,12 +218,85 @@ class AssistantService:
 
     def handle_launch(self, speaker: SpeakerIdentity | None = None) -> SkillReply:
         """Saudação inicial personalizada ao entrar na conversa com o Gemini."""
+        if self._memory is not None:
+            self._memory.load(speaker)
         greeting, reprompt = build_launch_greeting(chooser=self._chooser)
         return self._personalized_reply(
             greeting,
             speaker,
             reprompt_message=reprompt,
             prefix_sound=SFX_LAUNCH,
+        )
+
+    def handle_remember_fact(
+        self,
+        raw_fact: str | None,
+        speaker: SpeakerIdentity | None = None,
+        *,
+        one_shot: bool = False,
+    ) -> SkillReply:
+        """Salva um fato permanente para quem está falando sem gastar chamada ao Gemini."""
+        cleaned = " ".join((raw_fact or "").split()).strip(" .;")
+        if not cleaned:
+            return self._personalized_reply(
+                build_empty_slot_reply(),
+                speaker,
+                reprompt_plain="O que você quer que eu guarde na memória?",
+            )
+
+        saved = (
+            self._memory.add_fact(speaker, cleaned)
+            if self._memory is not None
+            else cleaned[:200]
+        ) or cleaned[:200]
+        reprompt_plain = None if one_shot else build_reprompt(chooser=self._chooser)
+        return self._personalized_reply(
+            build_fact_saved_reply(saved),
+            speaker,
+            reprompt_plain=reprompt_plain,
+            should_end_session=one_shot,
+        )
+
+    def handle_list_facts(
+        self,
+        speaker: SpeakerIdentity | None = None,
+        *,
+        one_shot: bool = False,
+    ) -> SkillReply:
+        """Lê em voz alta os fatos permanentes registrados para quem fala."""
+        facts = self._memory.get_facts(speaker) if self._memory is not None else []
+        reprompt_plain = None if one_shot else build_reprompt(chooser=self._chooser)
+        if not facts:
+            return self._personalized_reply(
+                build_facts_empty_reply(),
+                speaker,
+                reprompt_plain=reprompt_plain,
+                should_end_session=one_shot,
+            )
+
+        summary = f"Sobre você eu lembro que: {'; '.join(facts)}."
+        return self._voice_reply(
+            summary,
+            reprompt=reprompt_plain,
+            should_end_session=one_shot,
+        )
+
+    def handle_clear_facts(
+        self,
+        speaker: SpeakerIdentity | None = None,
+        *,
+        one_shot: bool = False,
+    ) -> SkillReply:
+        """Apaga todas as notas permanentes salvas para o falante atual."""
+        if self._memory is not None:
+            self._memory.clear_facts(speaker)
+        reprompt_plain = None if one_shot else build_reprompt(chooser=self._chooser)
+        return self._personalized_reply(
+            build_facts_cleared_reply(),
+            speaker,
+            reprompt_plain=reprompt_plain,
+            should_end_session=one_shot,
+            prefix_sound=SFX_CLEAR,
         )
 
     def handle_query(
@@ -223,8 +307,12 @@ class AssistantService:
         speaker: SpeakerIdentity | None = None,
         *,
         request_started_at: float | None = None,
+        one_shot: bool = False,
     ) -> SkillReply:
         """Processa uma pergunta de voz, mantém contexto e formata voz + cartão."""
+        if not one_shot and is_natural_farewell(raw_slot_value):
+            return self.handle_handoff_to_alexa(speaker=speaker)
+
         prompt = build_user_prompt(intent_name, raw_slot_value)
         if not prompt:
             return self._personalized_reply(
@@ -233,10 +321,31 @@ class AssistantService:
                 reprompt_plain="Pode repetir o que gostaria de saber?",
             )
 
+        if not one_shot and is_natural_farewell(prompt):
+            return self.handle_handoff_to_alexa(speaker=speaker)
+
+        mem_cmd = extract_memory_command(prompt)
+        if mem_cmd is not None:
+            action, payload = mem_cmd
+            if action == "save_fact":
+                return self.handle_remember_fact(payload, speaker=speaker, one_shot=one_shot)
+            if action == "list_facts":
+                return self.handle_list_facts(speaker=speaker, one_shot=one_shot)
+            if action == "clear_facts":
+                return self.handle_clear_facts(speaker=speaker, one_shot=one_shot)
+
         history = self._conversation.get_history(session_attributes)
+        if not history and self._memory is not None:
+            recent = self._memory.get_valid_recent_turns(speaker)
+            if recent:
+                history = recent
+                session_attributes["history"] = [t.to_session_dict() for t in recent]
+
         reprompt_plain = build_reprompt(chooser=self._chooser)
         speaker_name = speaker.display_name if speaker else None
         speaker_note = speaker.profile_note if speaker else None
+        speaker_facts = self._memory.get_facts(speaker) if self._memory is not None else []
+        deep_mode = self._config.enable_adaptive_depth and is_deep_query(prompt)
 
         call_kwargs: dict[str, Any] = {
             "speaker_name": speaker_name,
@@ -244,6 +353,10 @@ class AssistantService:
         }
         if speaker_note is not None:
             call_kwargs["speaker_note"] = speaker_note
+        if speaker_facts:
+            call_kwargs["speaker_facts"] = speaker_facts
+        if deep_mode:
+            call_kwargs["deep_mode"] = True
 
         try:
             result = self._gemini.generate_reply(prompt, history, **call_kwargs)
@@ -273,16 +386,19 @@ class AssistantService:
         voice = self._config.voice_name
         expressive = self._config.enable_expressive_ssml
         voice_pitch = self._config.voice_pitch
+        speech_max_chars = (
+            self._config.deep_max_speech_chars if deep_mode else self._config.max_speech_chars
+        )
         fallback_speech = format_for_alexa_speech(
             result.text,
-            max_chars=self._config.max_speech_chars,
+            max_chars=speech_max_chars,
             voice_name=voice,
             expressive=expressive,
             voice_pitch=voice_pitch,
         )
         plain_for_tts = truncate_smart(
             strip_markdown(result.text),
-            max_chars=self._config.max_speech_chars,
+            max_chars=speech_max_chars,
         ) or "Não encontrei uma resposta para isso."
         speech = self._maybe_synthesize_speech(
             plain_for_tts,
@@ -291,13 +407,24 @@ class AssistantService:
             cacheable=False,
         )
         card_content = format_for_card(result.text, sources=result.sources)
-        self._conversation.record_exchange_and_reply(
+        updated_turns = self._conversation.record_exchange_and_reply(
             session_attributes,
             prompt,
             result.text,
             speech,
             card_content,
         )
+        if self._memory is not None:
+            self._memory.save_recent_turns(speaker, updated_turns)
+
+        if one_shot:
+            return SkillReply(
+                speech=speech,
+                reprompt=None,
+                card_title=DEFAULT_CARD_TITLE,
+                card_content=card_content,
+                should_end_session=True,
+            )
 
         fallback_reprompt = format_plain_for_speech(
             reprompt_plain,
@@ -326,6 +453,8 @@ class AssistantService:
     ) -> SkillReply:
         """Apaga o histórico da sessão mantendo o canal aberto e preservando a conta."""
         self._conversation.clear(session_attributes)
+        if self._memory is not None:
+            self._memory.clear_recent_turns(speaker)
         message, reprompt = build_clear_history_reply(chooser=self._chooser)
         return self._personalized_reply(
             message,

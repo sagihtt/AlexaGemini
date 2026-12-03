@@ -232,3 +232,33 @@ def build_unexpected_error_reply() -> str:
 def build_reprompt(chooser: StrChooser = random.choice) -> str:
     """Gera pergunta curta para manter a conversa aberta."""
     return chooser(_REPROMPTS)
+
+
+def build_fact_saved_reply(fact: str) -> PersonalizedMessage:
+    """Confirma que um fato permanente foi salvo na memória do falante."""
+    return PersonalizedMessage(
+        f"Guardado na memória, {{name}}: {fact}.",
+        f"Guardado na memória: {fact}.",
+    )
+
+
+def build_facts_empty_reply() -> PersonalizedMessage:
+    """Informa quando ainda não há fatos permanentes gravados para quem fala."""
+    return PersonalizedMessage(
+        (
+            "Ainda não anotei nada permanente sobre você, {name}. "
+            "Pode dizer lembra que seguido do que quiser guardar."
+        ),
+        (
+            "Ainda não anotei nada permanente sobre você. "
+            "Pode dizer lembra que seguido do que quiser guardar."
+        ),
+    )
+
+
+def build_facts_cleared_reply() -> PersonalizedMessage:
+    """Confirma exclusão dos fatos permanentes salvos."""
+    return PersonalizedMessage(
+        "Pronto, {name}, apaguei suas notas permanentes da memória.",
+        "Pronto, apaguei suas notas permanentes da memória.",
+    )

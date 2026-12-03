@@ -21,6 +21,7 @@ from src.assistant_service import AssistantService  # noqa: E402
 from src.config import AppConfig  # noqa: E402
 from src.conversation import ConversationManager  # noqa: E402
 from src.gemini_client import GeminiClient, HttpResponse  # noqa: E402
+from src.memory_store import UserMemoryStore  # noqa: E402
 from src.models import SkillReply, SpeakerIdentity  # noqa: E402
 from src.observability import configure_logging  # noqa: E402
 from src.persona import sanitize_person_id, sanitize_user_name  # noqa: E402
@@ -289,7 +290,13 @@ def run_simulator(
         max_turns=config.max_history_turns,
         max_session_bytes=config.max_session_bytes,
     )
-    service = AssistantService(config=config, gemini_client=client, conversation=conversation)
+    memory_store = UserMemoryStore(config=config) if config.enable_persistent_memory else None
+    service = AssistantService(
+        config=config,
+        gemini_client=client,
+        conversation=conversation,
+        memory_store=memory_store,
+    )
 
     person_id = sanitize_person_id(cli_person_id)
     display_name = sanitize_user_name(config.user_name)

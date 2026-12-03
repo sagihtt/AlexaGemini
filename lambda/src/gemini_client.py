@@ -31,9 +31,28 @@ logger = logging.getLogger("alexa_gemini.client")
 
 GEMINI_API_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 BRAZIL_TZ = timezone(timedelta(hours=-3))
+_WEEKDAYS_PT = (
+    "segunda-feira",
+    "terça-feira",
+    "quarta-feira",
+    "quinta-feira",
+    "sexta-feira",
+    "sábado",
+    "domingo",
+)
 _BLOCK_FINISH_REASONS = frozenset(
     {"SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII"}
 )
+
+
+def _day_period_pt(hour: int) -> str:
+    if hour < 6:
+        return "madrugada"
+    if hour < 12:
+        return "manhã"
+    if hour < 18:
+        return "tarde"
+    return "noite"
 
 
 def _default_now_brazil() -> datetime:
@@ -260,6 +279,8 @@ class GeminiClient:
         *,
         speaker_name: str | None = None,
         speaker_note: str | None = None,
+        speaker_facts: Sequence[str] = (),
+        deep_mode: bool = False,
         request_started_at: float | None = None,
     ) -> GeminiResponse:
         """Gera resposta no modelo principal e aciona fallback dentro do orçamento."""
@@ -269,6 +290,10 @@ class GeminiClient:
         if primary_timeout <= 0.1:
             raise GeminiTimeoutError("Orçamento de tempo esgotado antes da chamada principal.")
 
+        effective_thinking = self._config.thinking_level
+        if deep_mode and effective_thinking == "low":
+            effective_thinking = "medium"
+
         try:
             return self._invoke_model(
                 model=self._config.model,
@@ -276,8 +301,10 @@ class GeminiClient:
                 history=history,
                 speaker_name=speaker_name,
                 speaker_note=speaker_note,
+                speaker_facts=speaker_facts,
+                deep_mode=deep_mode,
                 timeout_sec=primary_timeout,
-                include_thinking=bool(self._config.thinking_level),
+                thinking_level=effective_thinking,
                 enable_search=self._config.enable_google_search,
                 fallback_used=False,
             )
@@ -307,8 +334,10 @@ class GeminiClient:
                 history=history,
                 speaker_name=speaker_name,
                 speaker_note=speaker_note,
+                speaker_facts=speaker_facts,
+                deep_mode=deep_mode,
                 timeout_sec=min(self._config.request_timeout_sec, remaining),
-                include_thinking=False,
+                thinking_level="",
                 enable_search=False,
                 fallback_used=True,
             )
@@ -320,14 +349,32 @@ class GeminiClient:
         self,
         speaker_name: str | None,
         speaker_note: str | None = None,
+        speaker_facts: Sequence[str] = (),
+        deep_mode: bool = False,
     ) -> str:
-        date_str = self._now_fn().strftime("%Y-%m-%d")
-        instruction = f"{self._config.system_prompt} Data atual no Brasil (UTC-3): {date_str}."
+        now = self._now_fn()
+        weekday = _WEEKDAYS_PT[now.weekday()]
+        date_str = now.strftime("%Y-%m-%d")
+        time_str = now.strftime("%H:%M")
+        period = _day_period_pt(now.hour)
+        instruction = (
+            f"{self._config.system_prompt} "
+            f"Agora em Brasília (UTC-3): {weekday}, {date_str}, {time_str} ({period})."
+        )
+        if deep_mode:
+            instruction += (
+                " Pedido de aprofundamento: explique com clareza didática e "
+                "exemplos curtos em até 6 frases objetivas para leitura em voz alta."
+            )
         cleaned_name = sanitize_user_name(speaker_name)
         if cleaned_name:
             instruction += f" Você está conversando com {cleaned_name}."
         if speaker_note and speaker_note.strip():
             instruction += f" Contexto do perfil de quem fala: {speaker_note.strip()}."
+        if speaker_facts:
+            joined_facts = "; ".join(f.strip() for f in speaker_facts if f.strip())
+            if joined_facts:
+                instruction += f" Memória permanente sobre quem fala: {joined_facts}."
         return instruction
 
     def _build_payload(
@@ -337,7 +384,9 @@ class GeminiClient:
         history: Sequence[Turn],
         speaker_name: str | None,
         speaker_note: str | None,
-        include_thinking: bool,
+        speaker_facts: Sequence[str],
+        deep_mode: bool,
+        thinking_level: str,
         enable_search: bool,
     ) -> dict[str, Any]:
         contents = [turn.to_gemini_dict() for turn in history]
@@ -347,10 +396,15 @@ class GeminiClient:
             "maxOutputTokens": self._config.max_output_tokens,
             "temperature": self._config.temperature,
         }
-        if include_thinking and self._config.thinking_level:
-            generation_config["thinkingConfig"] = {"thinkingLevel": self._config.thinking_level}
+        if thinking_level:
+            generation_config["thinkingConfig"] = {"thinkingLevel": thinking_level}
 
-        sys_text = self._build_system_instruction(speaker_name, speaker_note)
+        sys_text = self._build_system_instruction(
+            speaker_name,
+            speaker_note,
+            speaker_facts=speaker_facts,
+            deep_mode=deep_mode,
+        )
         payload: dict[str, Any] = {
             "system_instruction": {"parts": [{"text": sys_text}]},
             "contents": contents,
@@ -369,8 +423,10 @@ class GeminiClient:
         history: Sequence[Turn],
         speaker_name: str | None,
         speaker_note: str | None,
+        speaker_facts: Sequence[str],
+        deep_mode: bool,
         timeout_sec: float,
-        include_thinking: bool,
+        thinking_level: str,
         enable_search: bool,
         fallback_used: bool,
     ) -> GeminiResponse:
@@ -384,7 +440,9 @@ class GeminiClient:
             history=history,
             speaker_name=speaker_name,
             speaker_note=speaker_note,
-            include_thinking=include_thinking,
+            speaker_facts=speaker_facts,
+            deep_mode=deep_mode,
+            thinking_level=thinking_level,
             enable_search=enable_search,
         )
 
@@ -397,7 +455,7 @@ class GeminiClient:
         )
         latency_ms = max(0, int((self._clock() - started) * 1000))
 
-        allow_400_fallback = not fallback_used and (include_thinking or enable_search)
+        allow_400_fallback = not fallback_used and (bool(thinking_level) or enable_search)
         self._raise_for_status(http_response, allow_400_fallback=allow_400_fallback)
         response = self._parse_response(
             body=http_response.body,

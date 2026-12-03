@@ -31,8 +31,14 @@ REQUIRED_PERMISSIONS = frozenset(
     }
 )
 ALLOWED_SLOTLESS_CUSTOM_INTENTS = frozenset(
-    {"LimparContextoIntent", "DevolverAlexaIntent"}
+    {
+        "LimparContextoIntent",
+        "DevolverAlexaIntent",
+        "ConsultarMemoriaIntent",
+        "EsquecerMemoriaIntent",
+    }
 )
+ALLOWED_SLOTTED_CONTROL_INTENTS = frozenset({"LembrarFatoIntent"})
 _INVOCATION_RE = re.compile(r"^[a-záàâãéêíóôõúç]+(?:\s+[a-záàâãéêíóôõúç]+)+$")
 
 
@@ -243,10 +249,10 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
                 exact_utterances.add(sample.strip().lower())
             continue
 
-        if name not in INTENT_PREFIXES:
+        if name not in INTENT_PREFIXES and name not in ALLOWED_SLOTTED_CONTROL_INTENTS:
             errors.append(
                 f"pt-BR.json: intent customizado '{name}' não existe em INTENT_PREFIXES "
-                "nem em ALLOWED_SLOTLESS_CUSTOM_INTENTS."
+                "nem nos intents de controle/memória."
             )
             continue
 

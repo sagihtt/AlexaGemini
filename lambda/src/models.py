@@ -66,6 +66,7 @@ class SpeakerIdentity:
     display_name: str | None = None
     person_id: str | None = None
     profile_note: str | None = None
+    user_id: str | None = None
 
     @property
     def is_recognized_voice(self) -> bool:

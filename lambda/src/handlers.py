@@ -80,6 +80,8 @@ class AskGeminiIntentHandler(AbstractRequestHandler):
         slots = intent.slots or {}
         slot = slots.get("pergunta") or slots.get("frase")
         raw_value = slot.value if slot and slot.value else None
+        session_obj = getattr(handler_input.request_envelope, "session", None)
+        is_one_shot = bool(getattr(session_obj, "new", False))
         session_attrs = handler_input.attributes_manager.session_attributes
         speaker = resolve_speaker(handler_input, self._config, session_attrs)
 
@@ -89,7 +91,46 @@ class AskGeminiIntentHandler(AbstractRequestHandler):
             session_attrs,
             speaker=speaker,
             request_started_at=started_at,
+            one_shot=is_one_shot,
         )
+        return _render_reply(handler_input, reply)
+
+
+class MemoryIntentHandler(AbstractRequestHandler):
+    """Atende comandos dedicados de memória permanente (salvar, listar e apagar)."""
+
+    def __init__(self, service: AssistantService, config: AppConfig) -> None:
+        self._service = service
+        self._config = config
+
+    def can_handle(self, handler_input: HandlerInput) -> bool:
+        return (
+            is_intent_name("LembrarFatoIntent")(handler_input)
+            or is_intent_name("ConsultarMemoriaIntent")(handler_input)
+            or is_intent_name("EsquecerMemoriaIntent")(handler_input)
+        )
+
+    def handle(self, handler_input: HandlerInput) -> Response:
+        intent = handler_input.request_envelope.request.intent
+        session_obj = getattr(handler_input.request_envelope, "session", None)
+        is_one_shot = bool(getattr(session_obj, "new", False))
+        session_attrs = handler_input.attributes_manager.session_attributes
+        speaker = resolve_speaker(handler_input, self._config, session_attrs)
+
+        if intent.name == "LembrarFatoIntent":
+            slots = intent.slots or {}
+            slot = slots.get("pergunta")
+            raw_fact = slot.value if slot and slot.value else None
+            reply = self._service.handle_remember_fact(
+                raw_fact,
+                speaker=speaker,
+                one_shot=is_one_shot,
+            )
+        elif intent.name == "ConsultarMemoriaIntent":
+            reply = self._service.handle_list_facts(speaker=speaker, one_shot=is_one_shot)
+        else:
+            reply = self._service.handle_clear_facts(speaker=speaker, one_shot=is_one_shot)
+
         return _render_reply(handler_input, reply)
 
 
@@ -246,6 +287,7 @@ def build_skill(service: AssistantService, config: AppConfig) -> SkillBuilder:
     if config.alexa_skill_id:
         sb.skill_id = config.alexa_skill_id
     sb.add_request_handler(LaunchRequestHandler(service, config))
+    sb.add_request_handler(MemoryIntentHandler(service, config))
     sb.add_request_handler(AskGeminiIntentHandler(service, config))
     sb.add_request_handler(ClearHistoryIntentHandler(service, config))
     sb.add_request_handler(RepeatIntentHandler(service, config))

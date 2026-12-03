@@ -28,6 +28,21 @@ def _extract_person_id(handler_input: Any) -> str | None:
     return sanitize_person_id(raw_id)
 
 
+def _extract_user_id(handler_input: Any) -> str | None:
+    envelope = getattr(handler_input, "request_envelope", None)
+    session = getattr(envelope, "session", None)
+    session_user = getattr(session, "user", None)
+    raw_id = getattr(session_user, "user_id", None) or getattr(session_user, "userId", None)
+    if not raw_id:
+        context = getattr(envelope, "context", None)
+        system = getattr(context, "system", None)
+        sys_user = getattr(system, "user", None)
+        raw_id = getattr(sys_user, "user_id", None) or getattr(sys_user, "userId", None)
+    if isinstance(raw_id, str) and raw_id.strip():
+        return raw_id.strip()[:256]
+    return None
+
+
 def _parse_mapped_profile(raw_profile: str | None) -> tuple[str | None, str | None]:
     if not raw_profile:
         return None, None
@@ -62,6 +77,7 @@ def resolve_speaker(
     session_attributes: dict[str, Any],
 ) -> SpeakerIdentity:
     """Identifica quem fala via Voice ID ao vivo ou nome da conta em cache."""
+    user_id = _extract_user_id(handler_input)
     person_id = _extract_person_id(handler_input)
     if person_id:
         mapped_name, mapped_note = _parse_mapped_profile(
@@ -77,11 +93,12 @@ def resolve_speaker(
             display_name=mapped_name,
             person_id=person_id,
             profile_note=mapped_note,
+            user_id=user_id,
         )
 
     if ACCOUNT_NAME_SESSION_KEY in session_attributes:
         cached = sanitize_user_name(session_attributes.get(ACCOUNT_NAME_SESSION_KEY))
-        return SpeakerIdentity(display_name=cached)
+        return SpeakerIdentity(display_name=cached, user_id=user_id)
 
     resolved: str | None = None
     if config.use_alexa_profile_name:
@@ -96,4 +113,4 @@ def resolve_speaker(
         resolved = sanitize_user_name(config.user_name)
 
     session_attributes[ACCOUNT_NAME_SESSION_KEY] = resolved or ""
-    return SpeakerIdentity(display_name=resolved)
+    return SpeakerIdentity(display_name=resolved, user_id=user_id)

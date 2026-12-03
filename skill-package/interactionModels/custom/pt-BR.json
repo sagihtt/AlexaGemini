@@ -273,6 +273,52 @@
           ]
         },
         {
+          "name": "LembrarFatoIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "guarda na memória que {pergunta}",
+            "guarde na memória que {pergunta}",
+            "salva na memória que {pergunta}",
+            "salve na memória que {pergunta}",
+            "anota na memória que {pergunta}",
+            "lembra que {pergunta}",
+            "lembre que {pergunta}",
+            "guarda que {pergunta}",
+            "guarde que {pergunta}",
+            "anota aí que {pergunta}",
+            "anota que {pergunta}",
+            "memoriza que {pergunta}",
+            "memorize que {pergunta}"
+          ]
+        },
+        {
+          "name": "ConsultarMemoriaIntent",
+          "samples": [
+            "o que você lembra sobre mim",
+            "o que você sabe sobre mim",
+            "quais são minhas memórias",
+            "quais são minhas notas",
+            "ler minha memória",
+            "minha memória permanente"
+          ]
+        },
+        {
+          "name": "EsquecerMemoriaIntent",
+          "samples": [
+            "apagar minha memória permanente",
+            "apaga minha memória permanente",
+            "limpar memória permanente",
+            "limpa memória permanente",
+            "esquecer meus fatos",
+            "esquecer meus dados"
+          ]
+        },
+        {
           "name": "LimparContextoIntent",
           "samples": [
             "nova conversa",
@@ -306,7 +352,14 @@
             "tchau gêmea",
             "valeu gêmea",
             "tchau gemini",
-            "valeu gemini"
+            "valeu gemini",
+            "era só isso",
+            "valeu era só isso",
+            "obrigado era só isso",
+            "não obrigado",
+            "nada não obrigado",
+            "pode fechar",
+            "encerrar conversa"
           ]
         }
       ],

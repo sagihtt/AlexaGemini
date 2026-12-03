@@ -150,6 +150,10 @@ class AppConfig:
     max_history_turns: int = 6
     max_session_bytes: int = 12000
     max_speech_chars: int = 650
+    deep_max_speech_chars: int = 1250
+    enable_adaptive_depth: bool = True
+    enable_persistent_memory: bool = True
+    recent_memory_ttl_sec: int = 2700
     enable_progressive_response: bool = False
     enable_expressive_ssml: bool = True
     enable_sound_effects: bool = True
@@ -267,6 +271,14 @@ class AppConfig:
         if self.max_speech_chars < 100:
             raise ConfigError("ALEXA_MAX_SPEECH_CHARS deve ser pelo menos 100.")
 
+        if self.deep_max_speech_chars < self.max_speech_chars:
+            raise ConfigError(
+                "ALEXA_DEEP_MAX_SPEECH_CHARS deve ser maior ou igual a ALEXA_MAX_SPEECH_CHARS."
+            )
+
+        if self.recent_memory_ttl_sec < 0:
+            raise ConfigError("ALEXA_RECENT_MEMORY_TTL_SEC não pode ser negativo.")
+
         if self.voice_name not in VALID_VOICE_NAMES:
             raise ConfigError(
                 f"ALEXA_VOICE_NAME inválido: {self.voice_name!r}. "
@@ -358,6 +370,10 @@ class AppConfig:
             max_history_turns=get_int("ALEXA_MAX_HISTORY_TURNS", 6),
             max_session_bytes=get_int("ALEXA_MAX_SESSION_BYTES", 12000),
             max_speech_chars=get_int("ALEXA_MAX_SPEECH_CHARS", 650),
+            deep_max_speech_chars=get_int("ALEXA_DEEP_MAX_SPEECH_CHARS", 1250),
+            enable_adaptive_depth=get_bool("ALEXA_ENABLE_ADAPTIVE_DEPTH", True),
+            enable_persistent_memory=get_bool("ALEXA_ENABLE_PERSISTENT_MEMORY", True),
+            recent_memory_ttl_sec=get_int("ALEXA_RECENT_MEMORY_TTL_SEC", 2700),
             enable_progressive_response=get_bool("ALEXA_ENABLE_PROGRESSIVE_RESPONSE", False),
             enable_expressive_ssml=get_bool("ALEXA_EXPRESSIVE_SSML", True),
             enable_sound_effects=get_bool("ALEXA_ENABLE_SOUND_EFFECTS", True),

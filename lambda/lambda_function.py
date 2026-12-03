@@ -18,6 +18,7 @@ from src.exceptions import ConfigError
 from src.gemini_client import GeminiClient
 from src.google_tts import GoogleTtsSynthesizer
 from src.handlers import build_skill
+from src.memory_store import UserMemoryStore
 from src.observability import configure_logging
 from src.speech_formatter import format_plain_for_speech
 
@@ -60,11 +61,13 @@ def _create_lambda_handler() -> Any:
             max_session_bytes=config.max_session_bytes,
         )
         tts_synthesizer = GoogleTtsSynthesizer(config=config) if config.google_tts_enabled else None
+        memory_store = UserMemoryStore(config=config) if config.enable_persistent_memory else None
         service = AssistantService(
             config=config,
             gemini_client=gemini_client,
             conversation=conversation,
             tts_synthesizer=tts_synthesizer,
+            memory_store=memory_store,
         )
         return build_skill(service=service, config=config).lambda_handler()
     except ConfigError as exc:

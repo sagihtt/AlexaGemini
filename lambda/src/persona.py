@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 import re
-from collections.abc import Callable, Sequence
+from typing import Callable, Sequence
 
 from src.models import PersonalizedMessage
 

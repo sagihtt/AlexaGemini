@@ -16,8 +16,8 @@ _PERSON_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{4,128}$")
 
 _LAUNCH_MESSAGES = (
     PersonalizedMessage(
-        "Opa, a Alexa me chamou, precisa de algo, {name}?",
-        "Opa, a Alexa me chamou, precisa de algo?",
+        "A Alexa me chamou, precisa de algo, {name}?",
+        "A Alexa me chamou, precisa de algo?",
     ),
     PersonalizedMessage(
         "Cheguei, {name}. A Alexa passou a bola, manda aí.",

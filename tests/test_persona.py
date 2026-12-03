@@ -62,9 +62,9 @@ class PersonaTest(unittest.TestCase):
         greeting, reprompt = build_launch_greeting(chooser=_pick_first)
         self.assertEqual(
             greeting.named_template,
-            "Opa, a Alexa me chamou, precisa de algo, {name}?",
+            "A Alexa me chamou, precisa de algo, {name}?",
         )
-        self.assertEqual(greeting.generic_text, "Opa, a Alexa me chamou, precisa de algo?")
+        self.assertEqual(greeting.generic_text, "A Alexa me chamou, precisa de algo?")
         self.assertIn("{name}", reprompt.named_template)
         self.assertNotIn("{name}", reprompt.generic_text)
 

@@ -87,10 +87,10 @@ class AssistantServiceTest(unittest.TestCase):
             reply.speech,
             f'<audio src="{SFX_LAUNCH}"/>'
             '<prosody pitch="+3%" rate="101%">'
-            'Opa, a Alexa me chamou, precisa de algo, '
+            'A Alexa me chamou, precisa de algo, '
             '<alexa:name type="first" personId="amzn1.ask.person.DEMO123"/>?</prosody>',
         )
-        self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo?")
+        self.assertEqual(reply.card_content, "A Alexa me chamou, precisa de algo?")
         self.assertNotIn("<voice", reply.speech)
         self.assertNotIn("<audio", reply.card_content)
         self.assertNotIn("<audio", reply.reprompt or "")
@@ -110,9 +110,9 @@ class AssistantServiceTest(unittest.TestCase):
             reply.speech,
             f'<audio src="{SFX_LAUNCH}"/>'
             '<prosody pitch="+3%" rate="101%">'
-            "Opa, a Alexa me chamou, precisa de algo, Thiago?</prosody>",
+            "A Alexa me chamou, precisa de algo, Thiago?</prosody>",
         )
-        self.assertEqual(reply.card_content, "Opa, a Alexa me chamou, precisa de algo, Thiago?")
+        self.assertEqual(reply.card_content, "A Alexa me chamou, precisa de algo, Thiago?")
         self.assertNotIn("<voice", reply.reprompt or "")
         self.assertIn('<break time="220ms"/>', reply.reprompt or "")
 

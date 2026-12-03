@@ -16,6 +16,7 @@ from src.config import VALID_VOICE_NAMES, AppConfig
 from src.conversation import ConversationManager
 from src.exceptions import ConfigError
 from src.gemini_client import GeminiClient
+from src.google_tts import GoogleTtsSynthesizer
 from src.handlers import build_skill
 from src.observability import configure_logging
 from src.speech_formatter import format_plain_for_speech
@@ -58,10 +59,12 @@ def _create_lambda_handler() -> Any:
             max_turns=config.max_history_turns,
             max_session_bytes=config.max_session_bytes,
         )
+        tts_synthesizer = GoogleTtsSynthesizer(config=config) if config.google_tts_enabled else None
         service = AssistantService(
             config=config,
             gemini_client=gemini_client,
             conversation=conversation,
+            tts_synthesizer=tts_synthesizer,
         )
         return build_skill(service=service, config=config).lambda_handler()
     except ConfigError as exc:

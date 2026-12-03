@@ -18,6 +18,7 @@ _VOICE_CANONICAL_MAP = {name.lower(): name for name in VALID_VOICE_NAMES}
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SKILL_ID_RE = re.compile(r"^amzn1\.ask\.skill\.[A-Za-z0-9-]+$")
 _VOICE_PITCH_RE = re.compile(r"^(?:|[+-]?\d{1,2}%|x-low|low|medium|high|x-high)$")
+_GOOGLE_TTS_VOICE_RE = re.compile(r"^[a-z]{2}-[A-Z]{2}-[A-Za-z0-9-]+$")
 
 DEFAULT_SYSTEM_PROMPT = (
     "Você é o Google Gemini atendendo em uma Echo Dot no Brasil a convite da Alexa. "
@@ -93,11 +94,20 @@ def parse_person_profiles(raw: str | Mapping[str, str] | None) -> tuple[tuple[st
     return tuple(items)
 
 
-def _load_local_secrets() -> tuple[str, tuple[tuple[str, str], ...]]:
+@dataclass(frozen=True)
+class _LocalSecrets:
+    api_key: str = ""
+    person_profiles: tuple[tuple[str, str], ...] = ()
+    google_tts_enabled: bool | None = None
+    google_tts_voice: str = ""
+    google_tts_api_key: str = ""
+
+
+def _load_local_secrets() -> _LocalSecrets:
     try:
         import local_secrets  # type: ignore[import-not-found]
     except ImportError:
-        return "", ()
+        return _LocalSecrets()
     raw_key = getattr(local_secrets, "GEMINI_API_KEY", "")
     key = raw_key.strip() if isinstance(raw_key, str) else ""
     raw_profiles = getattr(local_secrets, "PERSON_PROFILES", None)
@@ -106,7 +116,19 @@ def _load_local_secrets() -> tuple[str, tuple[tuple[str, str], ...]]:
         if isinstance(raw_profiles, (str, Mapping))
         else ()
     )
-    return key, profiles
+    raw_tts_enabled = getattr(local_secrets, "GOOGLE_TTS_ENABLED", None)
+    tts_enabled = raw_tts_enabled if isinstance(raw_tts_enabled, bool) else None
+    raw_tts_voice = getattr(local_secrets, "GOOGLE_TTS_VOICE", "")
+    tts_voice = raw_tts_voice.strip() if isinstance(raw_tts_voice, str) else ""
+    raw_tts_key = getattr(local_secrets, "GOOGLE_TTS_API_KEY", "")
+    tts_key = raw_tts_key.strip() if isinstance(raw_tts_key, str) else ""
+    return _LocalSecrets(
+        api_key=key,
+        person_profiles=profiles,
+        google_tts_enabled=tts_enabled,
+        google_tts_voice=tts_voice,
+        google_tts_api_key=tts_key,
+    )
 
 
 @dataclass(frozen=True)
@@ -131,6 +153,14 @@ class AppConfig:
     enable_sound_effects: bool = True
     voice_name: str = ""
     voice_pitch: str = ""
+    google_tts_enabled: bool = False
+    google_tts_voice: str = "pt-BR-Neural2-B"
+    google_tts_api_key: str = ""
+    google_tts_speaking_rate: float = 1.03
+    google_tts_timeout_sec: float = 2.4
+    google_tts_min_budget_sec: float = 1.6
+    s3_persistence_bucket: str = ""
+    s3_persistence_region: str = "us-east-1"
     user_name: str = ""
     person_profiles: tuple[tuple[str, str], ...] = ()
     use_alexa_profile_name: bool = True
@@ -149,6 +179,18 @@ class AppConfig:
         )
         object.__setattr__(self, "voice_name", canonical_voice)
         object.__setattr__(self, "voice_pitch", self.voice_pitch.strip().lower())
+        object.__setattr__(
+            self,
+            "google_tts_voice",
+            self.google_tts_voice.strip() or "pt-BR-Neural2-B",
+        )
+        object.__setattr__(self, "google_tts_api_key", self.google_tts_api_key.strip())
+        object.__setattr__(self, "s3_persistence_bucket", self.s3_persistence_bucket.strip())
+        object.__setattr__(
+            self,
+            "s3_persistence_region",
+            self.s3_persistence_region.strip() or "us-east-1",
+        )
         object.__setattr__(self, "user_name", self.user_name.strip())
         object.__setattr__(self, "alexa_skill_id", self.alexa_skill_id.strip())
         object.__setattr__(self, "log_level", self.log_level.strip().upper())
@@ -235,6 +277,21 @@ class AppConfig:
                 "Use vazio '', percentual como '-6%' ou '-8%', ou x-low/low/medium/high/x-high."
             )
 
+        if not _GOOGLE_TTS_VOICE_RE.match(self.google_tts_voice):
+            raise ConfigError(
+                f"GOOGLE_TTS_VOICE inválido: {self.google_tts_voice!r}. "
+                "Esperado formato como 'pt-BR-Neural2-B' ou 'pt-BR-Chirp3-HD-Alnilam'."
+            )
+
+        if not (0.5 <= self.google_tts_speaking_rate <= 2.0):
+            raise ConfigError("GOOGLE_TTS_SPEAKING_RATE deve estar entre 0.5 e 2.0.")
+
+        if not (0.5 <= self.google_tts_timeout_sec <= 5.0):
+            raise ConfigError("GOOGLE_TTS_TIMEOUT_SEC deve estar entre 0.5 e 5.0.")
+
+        if not (0.5 <= self.google_tts_min_budget_sec <= 5.0):
+            raise ConfigError("GOOGLE_TTS_MIN_BUDGET_SEC deve estar entre 0.5 e 5.0.")
+
         if self.alexa_skill_id and not _SKILL_ID_RE.match(self.alexa_skill_id):
             raise ConfigError(
                 f"ALEXA_SKILL_ID inválido: {self.alexa_skill_id!r}. "
@@ -252,8 +309,8 @@ class AppConfig:
         """Constrói AppConfig a partir de variáveis de ambiente (ou mapeamento explícito)."""
         source = os.environ if env is None else env
 
-        local_key, local_profiles = _load_local_secrets() if env is None else ("", ())
-        api_key = source.get("GEMINI_API_KEY", "").strip() or local_key
+        local_secrets = _load_local_secrets() if env is None else _LocalSecrets()
+        api_key = source.get("GEMINI_API_KEY", "").strip() or local_secrets.api_key
 
         def get_str(name: str, default: str) -> str:
             val = source.get(name)
@@ -273,8 +330,17 @@ class AppConfig:
 
         env_profiles_raw = get_str("ALEXA_PERSON_PROFILES", "")
         person_profiles = (
-            parse_person_profiles(env_profiles_raw) if env_profiles_raw else local_profiles
+            parse_person_profiles(env_profiles_raw)
+            if env_profiles_raw
+            else local_secrets.person_profiles
         )
+        default_tts_enabled = (
+            local_secrets.google_tts_enabled
+            if local_secrets.google_tts_enabled is not None
+            else False
+        )
+        default_tts_voice = local_secrets.google_tts_voice or "pt-BR-Neural2-B"
+        default_tts_key = local_secrets.google_tts_api_key
 
         return cls(
             api_key=api_key,
@@ -295,6 +361,14 @@ class AppConfig:
             enable_sound_effects=get_bool("ALEXA_ENABLE_SOUND_EFFECTS", True),
             voice_name=get_str("ALEXA_VOICE_NAME", ""),
             voice_pitch=get_str("ALEXA_VOICE_PITCH", ""),
+            google_tts_enabled=get_bool("GOOGLE_TTS_ENABLED", default_tts_enabled),
+            google_tts_voice=get_str("GOOGLE_TTS_VOICE", default_tts_voice),
+            google_tts_api_key=get_str("GOOGLE_TTS_API_KEY", default_tts_key),
+            google_tts_speaking_rate=get_float("GOOGLE_TTS_SPEAKING_RATE", 1.03),
+            google_tts_timeout_sec=get_float("GOOGLE_TTS_TIMEOUT_SEC", 2.4),
+            google_tts_min_budget_sec=get_float("GOOGLE_TTS_MIN_BUDGET_SEC", 1.6),
+            s3_persistence_bucket=get_str("S3_PERSISTENCE_BUCKET", ""),
+            s3_persistence_region=get_str("S3_PERSISTENCE_REGION", "us-east-1"),
             user_name=get_str("ALEXA_USER_NAME", ""),
             person_profiles=person_profiles,
             use_alexa_profile_name=get_bool("ALEXA_USE_PROFILE_NAME", True),

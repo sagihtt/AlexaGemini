@@ -40,11 +40,14 @@ from src.speech_formatter import (
     SFX_EXIT,
     SFX_LAUNCH,
     attach_sound_effect,
+    build_audio_tag,
     format_for_alexa_speech,
     format_for_card,
     format_plain_for_speech,
     render_personalized_card,
     render_personalized_ssml,
+    strip_markdown,
+    truncate_smart,
 )
 
 logger = logging.getLogger("alexa_gemini.service")
@@ -62,11 +65,32 @@ class AssistantService:
         gemini_client: GeminiClient,
         conversation: ConversationManager,
         chooser: Selector = random.choice,
+        tts_synthesizer: Any = None,
     ) -> None:
         self._config = config
         self._gemini = gemini_client
         self._conversation = conversation
         self._chooser = chooser
+        self._tts = tts_synthesizer
+
+    def _maybe_synthesize_speech(
+        self,
+        plain_text: str,
+        fallback_ssml: str,
+        *,
+        request_started_at: float | None = None,
+        cacheable: bool = False,
+    ) -> str:
+        if self._tts is None or not self._config.google_tts_enabled:
+            return fallback_ssml
+        audio_url = self._tts.synthesize_to_url(
+            plain_text,
+            request_started_at=request_started_at,
+            cacheable=cacheable,
+        )
+        if audio_url:
+            return build_audio_tag(audio_url)
+        return fallback_ssml
 
     def _voice_reply(
         self,
@@ -79,13 +103,19 @@ class AssistantService:
         voice = self._config.voice_name
         expressive = self._config.enable_expressive_ssml
         voice_pitch = self._config.voice_pitch
+        fallback_speech = format_plain_for_speech(
+            plain_text,
+            voice_name=voice,
+            expressive=expressive,
+            voice_pitch=voice_pitch,
+        )
+        speech = self._maybe_synthesize_speech(
+            plain_text,
+            fallback_speech,
+            cacheable=True,
+        )
         return SkillReply(
-            speech=format_plain_for_speech(
-                plain_text,
-                voice_name=voice,
-                expressive=expressive,
-                voice_pitch=voice_pitch,
-            ),
+            speech=speech,
             reprompt=(
                 format_plain_for_speech(
                     reprompt,
@@ -115,12 +145,18 @@ class AssistantService:
         voice = self._config.voice_name
         expressive = self._config.enable_expressive_ssml
         voice_pitch = self._config.voice_pitch
-        speech = render_personalized_ssml(
+        card_text = render_personalized_card(message, speaker)
+        fallback_speech = render_personalized_ssml(
             message,
             speaker,
             voice_name=voice,
             expressive=expressive,
             voice_pitch=voice_pitch,
+        )
+        speech = self._maybe_synthesize_speech(
+            card_text,
+            fallback_speech,
+            cacheable=True,
         )
         if self._config.enable_sound_effects and (prefix_sound or suffix_sound):
             speech = attach_sound_effect(
@@ -150,7 +186,7 @@ class AssistantService:
             speech=speech,
             reprompt=reprompt,
             card_title=DEFAULT_CARD_TITLE,
-            card_content=render_personalized_card(message, speaker),
+            card_content=card_text,
             should_end_session=should_end_session,
         )
 
@@ -223,12 +259,22 @@ class AssistantService:
         voice = self._config.voice_name
         expressive = self._config.enable_expressive_ssml
         voice_pitch = self._config.voice_pitch
-        speech = format_for_alexa_speech(
+        fallback_speech = format_for_alexa_speech(
             result.text,
             max_chars=self._config.max_speech_chars,
             voice_name=voice,
             expressive=expressive,
             voice_pitch=voice_pitch,
+        )
+        plain_for_tts = truncate_smart(
+            strip_markdown(result.text),
+            max_chars=self._config.max_speech_chars,
+        ) or "Não encontrei uma resposta para isso."
+        speech = self._maybe_synthesize_speech(
+            plain_for_tts,
+            fallback_speech,
+            request_started_at=request_started_at,
+            cacheable=False,
         )
         card_content = format_for_card(result.text, sources=result.sources)
         self._conversation.save_last_reply(session_attributes, speech, card_content)

@@ -238,6 +238,71 @@ class AssistantServiceTest(unittest.TestCase):
         self.assertNotIn("<audio", service.handle_handoff_to_alexa(speaker=speaker).speech)
         self.assertNotIn("<audio", service.handle_stop(speaker=speaker).speech)
 
+    def test_google_tts_replaces_speech_with_audio_and_falls_back_when_none(self) -> None:
+        class StubTts:
+            def __init__(self, url: str | None) -> None:
+                self.url = url
+                self.calls: list[dict[str, Any]] = []
+
+            def synthesize_to_url(
+                self,
+                plain_text: str,
+                *,
+                request_started_at: float | None = None,
+                cacheable: bool = False,
+            ) -> str | None:
+                self.calls.append(
+                    {
+                        "plain_text": plain_text,
+                        "request_started_at": request_started_at,
+                        "cacheable": cacheable,
+                    }
+                )
+                return self.url
+
+        cfg = AppConfig(
+            api_key="AIzaTestKey12345678901234567890",
+            google_tts_enabled=True,
+        )
+        stub_gemini = StubGeminiClient(
+            GeminiResponse(text="**Brasília** é a capital.", model_used="gemini-4-hydrogen", latency_ms=100)
+        )
+        tts_hit = StubTts("https://bucket.s3.amazonaws.com/Media/tts/demo.mp3?a=1&b=2")
+        service_hit = AssistantService(
+            config=cfg,
+            gemini_client=stub_gemini,  # type: ignore[arg-type]
+            conversation=ConversationManager(),
+            chooser=_pick_first,
+            tts_synthesizer=tts_hit,
+        )
+
+        launch = service_hit.handle_launch(speaker=SpeakerIdentity(display_name="Thiago"))
+        self.assertEqual(
+            launch.speech,
+            f'<audio src="{SFX_LAUNCH}"/>'
+            '<audio src="https://bucket.s3.amazonaws.com/Media/tts/demo.mp3?a=1&amp;b=2"/>',
+        )
+        self.assertTrue(tts_hit.calls[0]["cacheable"])
+
+        query_reply = service_hit.handle_query("QualIntent", "capital", {}, request_started_at=50.0)
+        self.assertEqual(
+            query_reply.speech,
+            '<audio src="https://bucket.s3.amazonaws.com/Media/tts/demo.mp3?a=1&amp;b=2"/>',
+        )
+        self.assertFalse(tts_hit.calls[1]["cacheable"])
+        self.assertEqual(tts_hit.calls[1]["request_started_at"], 50.0)
+
+        tts_miss = StubTts(None)
+        service_miss = AssistantService(
+            config=cfg,
+            gemini_client=stub_gemini,  # type: ignore[arg-type]
+            conversation=ConversationManager(),
+            chooser=_pick_first,
+            tts_synthesizer=tts_miss,
+        )
+        fallback_reply = service_miss.handle_query("QualIntent", "capital", {})
+        self.assertEqual(fallback_reply.speech, "Brasília é a capital.")
+
 
 if __name__ == "__main__":
     unittest.main()

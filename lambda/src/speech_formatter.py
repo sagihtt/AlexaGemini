@@ -181,11 +181,12 @@ def wrap_ssml_speak(ssml_body: str) -> str:
 
 
 def build_audio_tag(sound_uri: str) -> str:
-    """Gera a tag SSML <audio> para um recurso válido da Sound Library."""
+    """Gera a tag SSML <audio> para URI da Sound Library ou URL HTTPS pré-assinada."""
     cleaned = sound_uri.strip()
     if not cleaned:
         return ""
-    return f'<audio src="{cleaned}"/>'
+    escaped_uri = escape(cleaned, {'"': "&quot;"})
+    return f'<audio src="{escaped_uri}"/>'
 
 
 def attach_sound_effect(

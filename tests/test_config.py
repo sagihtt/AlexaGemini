@@ -30,6 +30,12 @@ class AppConfigTest(unittest.TestCase):
         self.assertEqual(cfg.voice_pitch, "")
         self.assertTrue(cfg.enable_expressive_ssml)
         self.assertTrue(cfg.enable_sound_effects)
+        self.assertFalse(cfg.google_tts_enabled)
+        self.assertEqual(cfg.google_tts_voice, "pt-BR-Neural2-B")
+        self.assertEqual(cfg.google_tts_speaking_rate, 1.03)
+        self.assertEqual(cfg.google_tts_timeout_sec, 2.4)
+        self.assertEqual(cfg.google_tts_min_budget_sec, 1.6)
+        self.assertEqual(cfg.s3_persistence_region, "us-east-1")
         self.assertEqual(cfg.user_name, "")
         self.assertEqual(cfg.person_profiles, ())
         self.assertTrue(cfg.use_alexa_profile_name)
@@ -38,6 +44,8 @@ class AppConfigTest(unittest.TestCase):
     def test_loads_from_local_secrets_when_env_is_none_and_var_is_absent(self) -> None:
         fake_secrets = types.ModuleType("local_secrets")
         fake_secrets.GEMINI_API_KEY = "AIzaFromLocalSecrets12345678901234"  # type: ignore[attr-defined]
+        fake_secrets.GOOGLE_TTS_ENABLED = True  # type: ignore[attr-defined]
+        fake_secrets.GOOGLE_TTS_VOICE = "pt-BR-Chirp3-HD-Alnilam"  # type: ignore[attr-defined]
         fake_secrets.PERSON_PROFILES = {  # type: ignore[attr-defined]
             "amzn1.ask.person.ABC123": "Thiago: respostas diretas"
         }
@@ -47,6 +55,8 @@ class AppConfigTest(unittest.TestCase):
         ):
             cfg = AppConfig.from_env(None)
         self.assertEqual(cfg.api_key, "AIzaFromLocalSecrets12345678901234")
+        self.assertTrue(cfg.google_tts_enabled)
+        self.assertEqual(cfg.google_tts_voice, "pt-BR-Chirp3-HD-Alnilam")
         self.assertEqual(
             cfg.get_person_profile_raw("amzn1.ask.person.ABC123"),
             "Thiago: respostas diretas",
@@ -73,6 +83,10 @@ class AppConfigTest(unittest.TestCase):
                 "ALEXA_ENABLE_SOUND_EFFECTS": "false",
                 "ALEXA_VOICE_NAME": "vitoria",
                 "ALEXA_VOICE_PITCH": " -6% ",
+                "GOOGLE_TTS_ENABLED": "true",
+                "GOOGLE_TTS_VOICE": "pt-BR-Chirp3-HD-Orus",
+                "GOOGLE_TTS_SPEAKING_RATE": "1.1",
+                "S3_PERSISTENCE_BUCKET": "demo-bucket",
                 "ALEXA_USER_NAME": "Thiago",
                 "ALEXA_PERSON_PROFILES": "amzn1.ask.person.P1=Thiago;amzn1.ask.person.P2=Ana:curta",
                 "ALEXA_USE_PROFILE_NAME": "false",
@@ -92,6 +106,10 @@ class AppConfigTest(unittest.TestCase):
         self.assertFalse(cfg.enable_sound_effects)
         self.assertEqual(cfg.voice_name, "Vitoria")
         self.assertEqual(cfg.voice_pitch, "-6%")
+        self.assertTrue(cfg.google_tts_enabled)
+        self.assertEqual(cfg.google_tts_voice, "pt-BR-Chirp3-HD-Orus")
+        self.assertEqual(cfg.google_tts_speaking_rate, 1.1)
+        self.assertEqual(cfg.s3_persistence_bucket, "demo-bucket")
         self.assertEqual(cfg.user_name, "Thiago")
         self.assertEqual(cfg.get_person_profile_raw("amzn1.ask.person.P2"), "Ana:curta")
         self.assertFalse(cfg.use_alexa_profile_name)
@@ -111,6 +129,9 @@ class AppConfigTest(unittest.TestCase):
             {"ALEXA_VOICE_NAME": "Thiago"},
             {"ALEXA_VOICE_PITCH": "muito_alto"},
             {"ALEXA_VOICE_PITCH": "+120%"},
+            {"GOOGLE_TTS_VOICE": "voz invalida"},
+            {"GOOGLE_TTS_SPEAKING_RATE": "3.0"},
+            {"GOOGLE_TTS_TIMEOUT_SEC": "9.0"},
             {"ALEXA_SKILL_ID": "id-invalido"},
             {"LOG_LEVEL": "VERBOSE"},
             {"GEMINI_MODEL": "gemini/../../bad"},

@@ -12,6 +12,7 @@ from src.speech_formatter import (
     SFX_LAUNCH,
     apply_expressive_ssml,
     attach_sound_effect,
+    build_audio_tag,
     format_for_alexa_speech,
     format_for_card,
     format_plain_for_speech,
@@ -210,6 +211,11 @@ class SpeechFormatterTest(unittest.TestCase):
         )
         sfx_root = ET.fromstring(f"<speak>{with_sfx}</speak>")
         self.assertEqual([child.tag for child in sfx_root], ["audio", "voice"])
+
+        presigned = "https://s3.amazonaws.com/bucket/a.mp3?X-Amz-Algorithm=AWS4&X-Amz-Expires=60"
+        audio_tag = build_audio_tag(presigned)
+        self.assertIn("&amp;X-Amz-Expires=60", audio_tag)
+        ET.fromstring(f"<speak>{audio_tag}</speak>")
 
     def test_format_for_card_preserves_tilde_and_snake_case_and_caps_max_chars(self) -> None:
         sources = [

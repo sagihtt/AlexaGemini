@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import logging
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.request
@@ -84,8 +86,20 @@ class UrllibHttpTransport:
             # HTTPError herda de URLError; precisa ser tratado antes.
             body = exc.read().decode("utf-8", errors="replace")
             return HttpResponse(status_code=exc.code, body=body)
-        except TimeoutError as exc:
+        except (socket.timeout, TimeoutError) as exc:  # noqa: UP041
             raise GeminiTimeoutError("Tempo limite atingido na requisição ao Gemini.") from exc
+        except ssl.SSLError as exc:
+            if "timed out" in str(exc).lower():
+                raise GeminiTimeoutError("Tempo limite TLS/SSL na requisição ao Gemini.") from exc
+            raise GeminiServiceError(
+                f"Falha TLS ao consultar Gemini: {redact_secrets(str(exc))}",
+                retryable=True,
+            ) from exc
+        except http.client.HTTPException as exc:
+            raise GeminiServiceError(
+                f"Falha HTTP ao ler resposta do Gemini: {redact_secrets(str(exc))}",
+                retryable=True,
+            ) from exc
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (socket.timeout, TimeoutError)):
                 raise GeminiTimeoutError("Tempo limite de rede na requisição ao Gemini.") from exc

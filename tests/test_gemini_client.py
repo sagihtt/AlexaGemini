@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import http.client
 import http.server
 import io
 import json
+import socket
+import ssl
 import threading
 import time
 import unittest
@@ -148,6 +151,34 @@ class UrllibHttpTransportTest(unittest.TestCase):
         with patch(
             "urllib.request.urlopen",
             side_effect=urllib.error.URLError("DNS lookup failed"),
+        ):
+            with self.assertRaises(GeminiServiceError) as ctx:
+                transport.post_json("https://example.com", {}, {}, 3.0)
+            self.assertTrue(ctx.exception.retryable)
+
+    def test_post_json_maps_python38_socket_timeout_ssl_and_http_errors(self) -> None:
+        transport = UrllibHttpTransport()
+
+        class LegacySocketTimeout(OSError):
+            """Emula socket.timeout no Python 3.8 (não herda de TimeoutError)."""
+
+        with (
+            patch.object(socket, "timeout", LegacySocketTimeout),
+            patch("urllib.request.urlopen", side_effect=LegacySocketTimeout("read timed out")),
+        ):
+            with self.assertRaises(GeminiTimeoutError):
+                transport.post_json("https://example.com", {}, {}, 3.0)
+
+        with patch(
+            "urllib.request.urlopen",
+            side_effect=ssl.SSLError("The read operation timed out"),
+        ):
+            with self.assertRaises(GeminiTimeoutError):
+                transport.post_json("https://example.com", {}, {}, 3.0)
+
+        with patch(
+            "urllib.request.urlopen",
+            side_effect=http.client.IncompleteRead(b"partial"),
         ):
             with self.assertRaises(GeminiServiceError) as ctx:
                 transport.post_json("https://example.com", {}, {}, 3.0)

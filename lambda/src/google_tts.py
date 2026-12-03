@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import io
 import json
 import logging
 import time
+import wave
 from typing import Any, Callable, Optional, Protocol
 
 from src.config import AppConfig
@@ -79,10 +81,27 @@ class Boto3S3AudioStorage:
         return url
 
 
+def encode_wav_to_alexa_mp3(wav_bytes: bytes) -> bytes:
+    """Converte WAV PCM LINEAR16 para MP3 48 kbps compatível com o player SSML da Alexa."""
+    import lameenc
+
+    with wave.open(io.BytesIO(wav_bytes), "rb") as wav_file:
+        channels = wav_file.getnchannels()
+        sample_rate = wav_file.getframerate()
+        pcm_bytes = wav_file.readframes(wav_file.getnframes())
+
+    encoder = lameenc.Encoder()
+    encoder.set_bit_rate(48)
+    encoder.set_in_sample_rate(sample_rate)
+    encoder.set_channels(channels)
+    encoder.set_quality(5)
+    return bytes(encoder.encode(pcm_bytes) + encoder.flush())
+
+
 def _build_cache_key(voice: str, speaking_rate: float, plain_text: str) -> str:
     payload = f"{voice}|{speaking_rate:.2f}|{plain_text}".encode("utf-8")
     digest = hashlib.sha256(payload).hexdigest()[:24]
-    return f"Media/tts/{digest}.mp3"
+    return f"Media/tts/v2/{digest}.mp3"
 
 
 class GoogleTtsSynthesizer:
@@ -94,11 +113,13 @@ class GoogleTtsSynthesizer:
         transport: Optional[HttpTransport] = None,
         storage: Optional[AudioStorage] = None,
         clock: Callable[[], float] = time.monotonic,
+        mp3_encoder: Optional[Callable[[bytes], bytes]] = None,
     ) -> None:
         self._config = config
         self._transport = transport or UrllibHttpTransport()
         self._storage = storage
         self._clock = clock
+        self._mp3_encoder = mp3_encoder or encode_wav_to_alexa_mp3
         self._known_keys: set[str] = set()
 
     def _resolve_storage(self) -> Optional[AudioStorage]:
@@ -169,7 +190,7 @@ class GoogleTtsSynthesizer:
                     "name": voice,
                 },
                 "audioConfig": {
-                    "audioEncoding": "MP3",
+                    "audioEncoding": "LINEAR16",
                     "sampleRateHertz": 24000,
                     "speakingRate": self._config.google_tts_speaking_rate,
                 },
@@ -199,7 +220,8 @@ class GoogleTtsSynthesizer:
                 logger.warning("Google Cloud TTS respondeu sem audioContent; usando voz nativa.")
                 return None
 
-            mp3_bytes = base64.b64decode(audio_b64)
+            wav_bytes = base64.b64decode(audio_b64)
+            mp3_bytes = self._mp3_encoder(wav_bytes)
             storage.put_mp3(key, mp3_bytes)
             self._known_keys.add(key)
             return storage.presign_get(key, expires_in=DEFAULT_PRESIGN_EXPIRES_SEC)

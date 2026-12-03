@@ -79,14 +79,26 @@ def _tts_config(**overrides: Any) -> AppConfig:
 
 
 class GoogleTtsTest(unittest.TestCase):
-    def test_synthesizes_mp3_stores_in_s3_uses_memory_cache_and_escapes_url(self) -> None:
-        mp3_raw = b"ID3-fake-mp3-bytes"
-        b64 = base64.b64encode(mp3_raw).decode("ascii")
+    def test_synthesizes_wav_encodes_to_48kbps_mp3_caches_and_escapes_url(self) -> None:
+        wav_raw = b"RIFF-fake-wav-bytes"
+        mp3_encoded = b"ID3-encoded-48kbps-mp3"
+        b64 = base64.b64encode(wav_raw).decode("ascii")
         transport = FakeTransport(
             HttpResponse(status_code=200, body=json.dumps({"audioContent": b64}))
         )
         storage = FakeStorage()
-        synth = GoogleTtsSynthesizer(config=_tts_config(), transport=transport, storage=storage)
+        encoder_inputs: list[bytes] = []
+
+        def fake_encoder(data: bytes) -> bytes:
+            encoder_inputs.append(data)
+            return mp3_encoded
+
+        synth = GoogleTtsSynthesizer(
+            config=_tts_config(),
+            transport=transport,
+            storage=storage,
+            mp3_encoder=fake_encoder,
+        )
 
         url = synth.synthesize_to_url("Olá Thiago!   Tudo certo?", cacheable=True)
         self.assertIsNotNone(url)
@@ -96,12 +108,13 @@ class GoogleTtsTest(unittest.TestCase):
         self.assertEqual(call["headers"]["X-Goog-Api-Key"], "AQ.GeminiKey12345678901234567890")
         self.assertEqual(call["payload"]["voice"]["languageCode"], "pt-BR")
         self.assertEqual(call["payload"]["voice"]["name"], "pt-BR-Neural2-B")
-        self.assertEqual(call["payload"]["audioConfig"]["audioEncoding"], "MP3")
+        self.assertEqual(call["payload"]["audioConfig"]["audioEncoding"], "LINEAR16")
         self.assertEqual(call["payload"]["audioConfig"]["sampleRateHertz"], 24000)
+        self.assertEqual(encoder_inputs, [wav_raw])
 
         saved_key = storage.put_calls[0]
-        self.assertTrue(saved_key.startswith("Media/tts/"))
-        self.assertEqual(storage.objects[saved_key], mp3_raw)
+        self.assertTrue(saved_key.startswith("Media/tts/v2/"))
+        self.assertEqual(storage.objects[saved_key], mp3_encoded)
 
         audio_tag = build_audio_tag(url)
         self.assertIn("&amp;X-Amz-Signature=abc", audio_tag)
@@ -118,13 +131,23 @@ class GoogleTtsTest(unittest.TestCase):
             HttpResponse(status_code=200, body=json.dumps({"audioContent": b64}))
         )
         storage = FakeStorage()
-        first_synth = GoogleTtsSynthesizer(config=_tts_config(), transport=transport, storage=storage)
+        first_synth = GoogleTtsSynthesizer(
+            config=_tts_config(),
+            transport=transport,
+            storage=storage,
+            mp3_encoder=lambda data: data,
+        )
         first_url = first_synth.synthesize_to_url("Memória zerada.", cacheable=True)
         self.assertIsNotNone(first_url)
         self.assertEqual(len(transport.calls), 1)
 
         # Simula outro processo (cache em memória vazio, mas objeto já existe no S3)
-        cold_synth = GoogleTtsSynthesizer(config=_tts_config(), transport=transport, storage=storage)
+        cold_synth = GoogleTtsSynthesizer(
+            config=_tts_config(),
+            transport=transport,
+            storage=storage,
+            mp3_encoder=lambda data: data,
+        )
         cold_url = cold_synth.synthesize_to_url("Memória zerada.", cacheable=True)
         self.assertEqual(cold_url, first_url)
         self.assertEqual(len(transport.calls), 1)
@@ -180,6 +203,7 @@ class GoogleTtsTest(unittest.TestCase):
                 HttpResponse(status_code=200, body=json.dumps({"audioContent": b64}))
             ),
             storage=FakeStorage(fail_put=True),
+            mp3_encoder=lambda data: data,
         )
         with self.assertLogs("alexa_gemini.tts", level="WARNING") as cm_s3:
             self.assertIsNone(synth_s3_fail.synthesize_to_url("Teste"))

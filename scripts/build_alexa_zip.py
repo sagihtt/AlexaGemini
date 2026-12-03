@@ -69,9 +69,14 @@ def build_zip_package(
 
     static_files = [
         LAMBDA_DIR / "lambda_function.py",
-        LAMBDA_DIR / "requirements.txt",
         *sorted((LAMBDA_DIR / "src").glob("*.py")),
     ]
+
+    base_requirements = (LAMBDA_DIR / "requirements.txt").read_text(encoding="utf-8").strip()
+    if google_tts_enabled:
+        requirements_source = f"{base_requirements}\nlameenc==1.8.2\n"
+    else:
+        requirements_source = f"{base_requirements}\n"
 
     entries: list[str] = []
     with zipfile.ZipFile(output_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
@@ -79,6 +84,10 @@ def build_zip_package(
             arcname = f"lambda/{file_path.relative_to(LAMBDA_DIR).as_posix()}"
             zf.write(file_path, arcname)
             entries.append(arcname)
+
+        req_arcname = "lambda/requirements.txt"
+        zf.writestr(req_arcname, requirements_source.encode("utf-8"))
+        entries.append(req_arcname)
 
         secrets_arcname = "lambda/local_secrets.py"
         zf.writestr(secrets_arcname, secrets_source.encode("utf-8"))

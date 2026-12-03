@@ -201,6 +201,15 @@ class SessionEndedRequestHandler(AbstractRequestHandler):
         return is_request_type("SessionEndedRequest")(handler_input)
 
     def handle(self, handler_input: HandlerInput) -> Response:
+        request = handler_input.request_envelope.request
+        reason = getattr(request, "reason", None)
+        error = getattr(request, "error", None)
+        if reason or error:
+            logger.warning(
+                "Sessão Alexa encerrada com motivo=%s erro=%s",
+                reason,
+                error,
+            )
         return handler_input.response_builder.response
 
 

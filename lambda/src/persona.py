@@ -20,16 +20,16 @@ _LAUNCH_MESSAGES = (
         "A Alexa me chamou, precisa de algo?",
     ),
     PersonalizedMessage(
-        "Cheguei, {name}. A Alexa passou a bola, manda aí.",
-        "Cheguei. A Alexa passou a bola, manda aí.",
+        "Cheguei, {name}. Mesma voz da Alexa, mas agora quem tá falando é a irmã gêmea dela. Manda aí.",
+        "Cheguei. Mesma voz da Alexa, mas agora quem tá falando é a irmã gêmea dela. Manda aí.",
     ),
     PersonalizedMessage(
-        "E aí, {name}, a Alexa me chamou. Qual é a boa?",
-        "E aí, a Alexa me chamou. Qual é a boa?",
+        "E aí, {name}! Não estranha a voz igual não, sou a gêmea do Gemini. Qual é a boa?",
+        "E aí! Não estranha a voz igual não, sou a gêmea do Gemini. Qual é a boa?",
     ),
     PersonalizedMessage(
-        "Na escuta, {name}. A Alexa pediu reforço, pode perguntar.",
-        "Na escuta. A Alexa pediu reforço, pode perguntar.",
+        "Na escuta, {name}. A Alexa passou a bola pra irmã gêmea dela, pode perguntar.",
+        "Na escuta. A Alexa passou a bola pra irmã gêmea dela, pode perguntar.",
     ),
 )
 
@@ -40,16 +40,16 @@ _LAUNCH_REPROMPT = PersonalizedMessage(
 
 _HANDOFF_MESSAGES = (
     PersonalizedMessage(
-        "Fechado, {name}, vou devolver pra Alexa. Até mais.",
-        "Fechado, vou devolver pra Alexa. Até mais.",
+        "Fechado, {name}, vou devolver pra minha gêmea, a Alexa. Até mais.",
+        "Fechado, vou devolver pra minha gêmea, a Alexa. Até mais.",
     ),
     PersonalizedMessage(
         "Beleza, {name}, passando a bola de volta pra Alexa.",
         "Beleza, passando a bola de volta pra Alexa.",
     ),
     PersonalizedMessage(
-        "Tô saindo de cena, {name}. A Alexa assume daqui.",
-        "Tô saindo de cena. A Alexa assume daqui.",
+        "Tô saindo de cena, {name}. Minha irmã gêmea assume daqui.",
+        "Tô saindo de cena. Minha irmã gêmea assume daqui.",
     ),
 )
 
@@ -59,8 +59,8 @@ _STOP_MESSAGES = (
         "Beleza, devolvendo pra Alexa. Até a próxima.",
     ),
     PersonalizedMessage(
-        "Valeu, {name}, qualquer coisa manda a Alexa me chamar.",
-        "Valeu, qualquer coisa manda a Alexa me chamar.",
+        "Valeu, {name}, qualquer coisa manda minha gêmea me chamar.",
+        "Valeu, qualquer coisa manda minha gêmea me chamar.",
     ),
 )
 

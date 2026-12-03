@@ -255,26 +255,35 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
             s
             for s in slots
             if isinstance(s, dict)
-            and s.get("name") == "pergunta"
+            and (
+                (s.get("name") == "pergunta" and s.get("type") == "AMAZON.SearchQuery")
+                or (s.get("name") == "frase" and s.get("type") in custom_slot_types)
+            )
             and s.get("type") in allowed_slot_types
         ]
         if len(search_slots) != 1:
             errors.append(
                 f"pt-BR.json: {name} deve definir exatamente um slot 'pergunta' "
-                "do tipo AMAZON.SearchQuery ou slot customizado válido."
+                "(AMAZON.SearchQuery) ou 'frase' (slot customizado válido)."
             )
 
-        slot_type_name = search_slots[0].get("type") if len(search_slots) == 1 else "AMAZON.SearchQuery"
+        slot_name = search_slots[0].get("name", "pergunta") if len(search_slots) == 1 else "pergunta"
+        slot_type_name = (
+            search_slots[0].get("type", "AMAZON.SearchQuery")
+            if len(search_slots) == 1
+            else "AMAZON.SearchQuery"
+        )
+        placeholder = f"{{{slot_name}}}"
 
         if not samples:
             errors.append(f"pt-BR.json: {name} não possui sample utterances.")
 
         for sample in samples:
-            if "{pergunta}" not in sample:
+            if placeholder not in sample:
                 errors.append(
-                    f"pt-BR.json: utterance {sample!r} em {name} precisa conter '{{pergunta}}'."
+                    f"pt-BR.json: utterance {sample!r} em {name} precisa conter '{placeholder}'."
                 )
-            carrier = sample.replace("{pergunta}", "").strip().lower()
+            carrier = sample.replace(placeholder, "").strip().lower()
             if not carrier and slot_type_name == "AMAZON.SearchQuery":
                 errors.append(
                     f"pt-BR.json: utterance {sample!r} em {name} "

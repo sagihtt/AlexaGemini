@@ -78,7 +78,7 @@ class AskGeminiIntentHandler(AbstractRequestHandler):
 
         intent = handler_input.request_envelope.request.intent
         slots = intent.slots or {}
-        slot = slots.get("pergunta")
+        slot = slots.get("pergunta") or slots.get("frase")
         raw_value = slot.value if slot and slot.value else None
         session_attrs = handler_input.attributes_manager.session_attributes
         speaker = resolve_speaker(handler_input, self._config, session_attrs)

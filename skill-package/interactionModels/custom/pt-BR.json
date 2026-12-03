@@ -317,12 +317,12 @@
           "name": "ConversaLivreIntent",
           "slots": [
             {
-              "name": "pergunta",
+              "name": "frase",
               "type": "FreeText"
             }
           ],
           "samples": [
-            "{pergunta}"
+            "{frase}"
           ]
         },
         {

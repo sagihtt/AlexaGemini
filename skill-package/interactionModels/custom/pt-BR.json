@@ -2,6 +2,11 @@
   "interactionModel": {
     "languageModel": {
       "invocationName": "assistente gemini",
+      "modelConfiguration": {
+        "fallbackIntentSensitivity": {
+          "level": "LOW"
+        }
+      },
       "intents": [
         {
           "name": "AMAZON.CancelIntent",
@@ -314,6 +319,18 @@
           ]
         },
         {
+          "name": "ConversaLivreIntent",
+          "slots": [
+            {
+              "name": "pergunta",
+              "type": "FreeText"
+            }
+          ],
+          "samples": [
+            "{pergunta}"
+          ]
+        },
+        {
           "name": "LimparContextoIntent",
           "samples": [
             "nova conversa",
@@ -346,7 +363,48 @@
           ]
         }
       ],
-      "types": []
+      "types": [
+        {
+          "name": "FreeText",
+          "values": [
+            {"name": {"value": "sim"}},
+            {"name": {"value": "não"}},
+            {"name": {"value": "tudo bem"}},
+            {"name": {"value": "bom dia"}},
+            {"name": {"value": "boa tarde"}},
+            {"name": {"value": "boa noite"}},
+            {"name": {"value": "manda bala"}},
+            {"name": {"value": "pode continuar"}},
+            {"name": {"value": "explica melhor"}},
+            {"name": {"value": "dá um exemplo"}},
+            {"name": {"value": "resumindo"}},
+            {"name": {"value": "e depois"}},
+            {"name": {"value": "quantos anos tem a terra"}},
+            {"name": {"value": "qual a previsão do tempo hoje"}},
+            {"name": {"value": "me recomenda um filme de ficção"}},
+            {"name": {"value": "faz uma receita simples de bolo"}},
+            {"name": {"value": "cria uma rotina de estudos"}},
+            {"name": {"value": "compara python e javascript"}},
+            {"name": {"value": "calcula quanto é quinze por cento de duzentos"}},
+            {"name": {"value": "quem ganhou o jogo ontem"}},
+            {"name": {"value": "notícias do brasil hoje"}},
+            {"name": {"value": "como está o trânsito em brasília"}},
+            {"name": {"value": "estou com uma dúvida sobre matemática"}},
+            {"name": {"value": "preciso de ideias para presente de aniversário"}},
+            {"name": {"value": "gostaria de saber a diferença entre duas coisas"}},
+            {"name": {"value": "fala sobre inteligência artificial no dia a dia"}},
+            {"name": {"value": "conta uma curiosidade interessante sobre o espaço"}},
+            {"name": {"value": "me ajuda a escrever uma mensagem educada"}},
+            {"name": {"value": "quero entender como funciona o imposto de renda"}},
+            {"name": {"value": "tem alguma dica para dormir melhor à noite"}},
+            {"name": {"value": "sobre a história do brasil no século vinte"}},
+            {"name": {"value": "verdade ou mito sobre café fazer mal"}},
+            {"name": {"value": "qual o melhor jeito de aprender inglês sozinho"}},
+            {"name": {"value": "traduza bom dia tudo bem com você"}},
+            {"name": {"value": "me dá três sugestões de séries boas"}}
+          ]
+        }
+      ]
     }
   }
 }

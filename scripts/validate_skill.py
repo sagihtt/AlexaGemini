@@ -184,6 +184,17 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
         errors.append("pt-BR.json: campo 'intents' ausente ou inválido.")
         return errors
 
+    raw_types = lang_model.get("types", [])
+    custom_slot_types: set[str] = set()
+    if isinstance(raw_types, list):
+        for slot_type in raw_types:
+            if not isinstance(slot_type, dict):
+                continue
+            type_name = slot_type.get("name", "")
+            type_values = slot_type.get("values", [])
+            if isinstance(type_name, str) and type_name and isinstance(type_values, list) and type_values:
+                custom_slot_types.add(type_name)
+
     seen_intents: set[str] = set()
     seen_samples: dict[str, str] = {}
     carrier_prefixes: list[str] = []
@@ -239,18 +250,21 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
             continue
 
         slots = intent.get("slots", [])
+        allowed_slot_types = {"AMAZON.SearchQuery"} | custom_slot_types
         search_slots = [
             s
             for s in slots
             if isinstance(s, dict)
             and s.get("name") == "pergunta"
-            and s.get("type") == "AMAZON.SearchQuery"
+            and s.get("type") in allowed_slot_types
         ]
         if len(search_slots) != 1:
             errors.append(
                 f"pt-BR.json: {name} deve definir exatamente um slot 'pergunta' "
-                "do tipo AMAZON.SearchQuery."
+                "do tipo AMAZON.SearchQuery ou slot customizado válido."
             )
+
+        slot_type_name = search_slots[0].get("type") if len(search_slots) == 1 else "AMAZON.SearchQuery"
 
         if not samples:
             errors.append(f"pt-BR.json: {name} não possui sample utterances.")
@@ -261,12 +275,12 @@ def validate_skill_package(repo_root: Path = REPO_ROOT) -> list[str]:
                     f"pt-BR.json: utterance {sample!r} em {name} precisa conter '{{pergunta}}'."
                 )
             carrier = sample.replace("{pergunta}", "").strip().lower()
-            if not carrier:
+            if not carrier and slot_type_name == "AMAZON.SearchQuery":
                 errors.append(
                     f"pt-BR.json: utterance {sample!r} em {name} "
                     "usa AMAZON.SearchQuery sem palavra de contexto."
                 )
-            else:
+            elif carrier:
                 carrier_prefixes.append(carrier)
 
     missing_builtins = REQUIRED_BUILTIN_INTENTS - seen_intents

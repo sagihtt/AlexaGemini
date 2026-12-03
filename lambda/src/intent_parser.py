@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 INTENT_PREFIXES: dict[str, str] = {
+    "ConversaLivreIntent": "",
     "PerguntarIntent": "",
     "ComoIntent": "Como ",
     "OQueIntent": "O que ",

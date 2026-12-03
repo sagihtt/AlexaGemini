@@ -12,6 +12,7 @@ from src.intent_parser import INTENT_PREFIXES, build_user_prompt, is_query_inten
 class IntentParserTest(unittest.TestCase):
     def test_all_query_intents_reconstruct_prompt(self) -> None:
         expected = {
+            "ConversaLivreIntent": "tudo bem?",
             "PerguntarIntent": "qual a capital do Brasil",
             "ComoIntent": "Como funciona um motor elétrico",
             "OQueIntent": "O que é fotossíntese",
@@ -30,6 +31,7 @@ class IntentParserTest(unittest.TestCase):
         self.assertEqual(set(expected), set(INTENT_PREFIXES))
 
         samples = {
+            "ConversaLivreIntent": "tudo bem?",
             "PerguntarIntent": "qual a capital do Brasil",
             "ComoIntent": "funciona um motor elétrico",
             "OQueIntent": "é fotossíntese",

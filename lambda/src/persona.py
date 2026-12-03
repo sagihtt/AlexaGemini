@@ -24,8 +24,8 @@ _LAUNCH_MESSAGES = (
         "Cheguei. Mesma voz da Alexa, mas agora quem tá falando é a irmã gêmea dela. Manda aí.",
     ),
     PersonalizedMessage(
-        "E aí, {name}! Não estranha a voz igual não, sou a gêmea do Gemini. Qual é a boa?",
-        "E aí! Não estranha a voz igual não, sou a gêmea do Gemini. Qual é a boa?",
+        "E aí, {name}! Não estranha a voz igual à da Alexa não, sou a irmã gêmea dela. Qual é a boa?",
+        "E aí! Não estranha a voz igual à da Alexa não, sou a irmã gêmea dela. Qual é a boa?",
     ),
     PersonalizedMessage(
         "Na escuta, {name}. A Alexa passou a bola pra irmã gêmea dela, pode perguntar.",

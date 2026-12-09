@@ -41,7 +41,6 @@ AlexaGemini/
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DEPLOYMENT.md
-│   ├── GUIA_ECHO_DOT_5.md
 │   ├── MODEL_SELECTION.md
 │   ├── REQUIREMENTS.md
 │   └── SECURITY.md
@@ -124,7 +123,7 @@ python scripts/simulate_local.py --speak
 
 ## Comandos de voz disponíveis na Echo Dot
 
-- Abrir conversa: *"Alexa, abrir assistente gemini"* (ou rotina *"Alexa, chama o Gemini"* descrita em [docs/GUIA_ECHO_DOT_5.md](docs/GUIA_ECHO_DOT_5.md))
+- Abrir conversa: *"Alexa, abrir assistente gemini"* (ou via rotina personalizada no app Alexa, como *"Alexa, chama o Gemini"*)
 - Perguntar direto: *"Alexa, pergunte ao assistente gemini como funciona um motor elétrico"*
 - Formas naturais dentro da sessão: conversa livre (`ConversaLivreIntent` com slot `FreeText`) ou perguntas iniciadas por *"como..."*, *"o que..."*, *"por que..."*, *"quem..."*, *"qual..."*, *"quais..."*, *"quanto..."*, *"quando..."*, *"onde..."*, *"traduza..."*, *"resuma..."*, *"explique..."*, *"pesquise..."*, *"me diz..."*
 - Controles durante a sessão: *"repetir"*, *"nova conversa"* (ou *"limpar conversa"*), *"lembra que..."* (memória permanente por pessoa), *"o que você lembra sobre mim"*, *"ajuda"*, *"parar"*, *"era só isso"*, *"chama ela"*, *"chama sua irmã"* e *"tchau gêmea"*
@@ -137,5 +136,4 @@ python scripts/simulate_local.py --speak
 | [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Requisitos funcionais (RF01–RF10) e não funcionais (RNF01–RNF10) com rastreabilidade. |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Camadas desacopladas, fluxos de chamada e registros de decisão técnica. |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Passo a passo para publicar na sua conta via Alexa-Hosted ou AWS Lambda + ASK CLI. |
-| [docs/GUIA_ECHO_DOT_5.md](docs/GUIA_ECHO_DOT_5.md) | Checklist inicial da Echo Dot 5 com som Bluetooth, ajustes, skills e rotinas passo a passo. |
 | [docs/SECURITY.md](docs/SECURITY.md) | Cuidados com chave paga, teto de gastos no Google Cloud e proteção de logs. |

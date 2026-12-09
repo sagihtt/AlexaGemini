@@ -68,7 +68,7 @@ O template [`infrastructure/cfn-deployer/skill-stack.yaml`](../infrastructure/cf
 
 Fale diretamente para a sua Echo Dot (ela precisa estar vinculada à mesma conta Amazon):
 
-1. *"Alexa, abrir assistente gemini"* (ou *"Alexa, chama sua gêmea"* / *"Alexa, chama o gemini"* se criou a rotina do [GUIA_ECHO_DOT_5.md](GUIA_ECHO_DOT_5.md)).
+1. *"Alexa, abrir assistente gemini"* (ou *"Alexa, chama sua gêmea"* / *"Alexa, chama o gemini"* se tiver criado uma rotina no app Alexa).
 2. Após ouvir o efeito sonoro de entrada e a saudação com seu nome (na voz neural nativa da Alexa brincando que é a irmã gêmea dela), pergunte naturalmente: *"Como funciona um motor elétrico?"* ou qualquer frase livre.
 3. Faça uma pergunta de continuação para testar a memória: *"Quais são as principais partes dele?"*
 4. Diga *"repetir"* para ouvir novamente ou *"nova conversa"* para zerar o histórico.

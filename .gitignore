@@ -21,6 +21,17 @@ env/
 .env.*
 !.env.example
 lambda/local_secrets.py
+*.pem
+*.key
+*.log
+
+# Ferramentas de IA e contexto local
+.claude/
+.agents/
+CLAUDE.md
+AGENTS.md
+CONTEXTO_*.md
+CONVERSA_CONTEXTO.md
 
 # Alexa ASK CLI
 .ask/
@@ -28,5 +39,7 @@ lambda/local_secrets.py
 # IDEs e sistema
 .vscode/
 .idea/
+*.sublime-project
+*.sublime-workspace
 .DS_Store
 Thumbs.db

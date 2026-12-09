@@ -31,10 +31,9 @@ flowchart LR
 ## Estrutura do repositório
 
 ```text
-repo-alexa/
+AlexaGemini/
 ├── .env.example
 ├── .gitignore
-├── CONVERSA_CONTEXTO.md
 ├── LICENSE
 ├── README.md
 ├── ask-resources.json

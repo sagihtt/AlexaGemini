@@ -37,7 +37,6 @@ AlexaGemini/
 ├── LICENSE
 ├── README.md
 ├── ask-resources.json
-├── pyproject.toml
 ├── docs/
 │   ├── ARCHITECTURE.md
 │   ├── DEPLOYMENT.md
@@ -73,42 +72,24 @@ AlexaGemini/
 │       ├── profile_resolver.py
 │       ├── progressive_response.py
 │       └── speech_formatter.py
-├── scripts/
-│   ├── build_alexa_zip.py
-│   ├── simulate_local.py
-│   └── validate_skill.py
-└── tests/
-    ├── __init__.py
-    ├── test_adapters_and_scripts.py
-    ├── test_assistant_service.py
-    ├── test_config.py
-    ├── test_conversation.py
-    ├── test_gemini_client.py
-    ├── test_google_tts.py
-    ├── test_intent_parser.py
-    ├── test_memory_store.py
-    ├── test_observability.py
-    ├── test_persona.py
-    ├── test_profile_resolver.py
-    ├── test_skill_package.py
-    └── test_speech_formatter.py
+└── scripts/
+    ├── build_alexa_zip.py
+    ├── simulate_local.py
+    └── validate_skill.py
 ```
 
 ## Como testar localmente e gerar pacotes de deploy
 
-O código de `lambda/` é compatível com Python 3.8+ (runtime da Alexa-Hosted) e os testes locais rodam direto no Python padrão.
+O código de `lambda/` é compatível com Python 3.8+ (runtime da Alexa-Hosted) e os scripts locais rodam direto no Python padrão.
 
 ```powershell
 # 1. Validar o pacote da Alexa e a sincronia com os intents Python
 python scripts/validate_skill.py
 
-# 2. Rodar a suíte de testes unitários
-python -m unittest discover -s tests -v
-
-# 3. Simular conversa no terminal sem gastar cota da API (com saudação personalizada)
+# 2. Simular conversa no terminal sem gastar cota da API (com saudação personalizada)
 python scripts/simulate_local.py --mock --name Thiago
 
-# 4. Gerar os pacotes .zip prontos para Import Code no console Alexa-Hosted
+# 3. Gerar os pacotes .zip prontos para Import Code no console Alexa-Hosted
 python scripts/build_alexa_zip.py
 ```
 
